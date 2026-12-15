@@ -545,7 +545,7 @@ private fun BrowserPage(
     val latestWebView = rememberUpdatedState(pageWebView)
     val latestLoadError = rememberUpdatedState(loadError)
     DisposableEffect(context) {
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 // A VPN may become the default network after the first request failed.
