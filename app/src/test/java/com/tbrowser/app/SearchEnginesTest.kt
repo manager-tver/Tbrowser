@@ -27,8 +27,10 @@ class SearchEnginesTest {
     @Test
     fun detectsAndNormalizesWebAddresses() {
         assertTrue(SearchEngines.isUrl("example.com"))
+        assertTrue(SearchEngines.isUrl("arena.ai"))
         assertFalse(SearchEngines.isUrl("котики и футбол"))
         assertEquals("https://example.com", SearchEngines.normalizeUrl("example.com"))
+        assertEquals("https://arena.ai", SearchEngines.normalizeUrl("arena.ai"))
         assertEquals("http://example.com", SearchEngines.normalizeUrl("http://example.com"))
     }
 }

@@ -2,11 +2,15 @@ package com.tbrowser.app
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.SslErrorHandler
+import android.net.http.SslError
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -536,6 +540,24 @@ private fun BrowserPage(
     theme: BrowserTheme
 ) {
     val context = LocalContext.current
+    var loadError by remember(url) { mutableStateOf<String?>(null) }
+    var pageWebView by remember { mutableStateOf<WebView?>(null) }
+    val latestWebView = rememberUpdatedState(pageWebView)
+    val latestLoadError = rememberUpdatedState(loadError)
+    DisposableEffect(context) {
+        val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                // A VPN may become the default network after the first request failed.
+                // Retry that page once the system reports the new route.
+                latestWebView.value?.post {
+                    if (latestLoadError.value != null) latestWebView.value?.reload()
+                }
+            }
+        }
+        connectivity.registerDefaultNetworkCallback(callback)
+        onDispose { connectivity.unregisterNetworkCallback(callback) }
+    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
@@ -546,9 +568,10 @@ private fun BrowserPage(
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Обновить") }
         }
         if (progress in 0.01f..0.99f) androidx.compose.material3.LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth(), color = theme.primary)
-        AndroidView(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            factory = { ctx ->
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -559,21 +582,61 @@ private fun BrowserPage(
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.setSupportMultipleWindows(false)
                     settings.safeBrowsingEnabled = true
+                    // Drop the Android WebView marker so sites that reject embedded browsers
+                    // (including some login and anti-bot pages) can serve their mobile version.
                     settings.userAgentString = settings.userAgentString
+                        .replace("; wv", "")
+                        .replace("Version/4.0 ", "")
                     webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { url?.let(onAddressChange) }
-                        override fun onPageFinished(view: WebView?, url: String?) { url?.let(onAddressChange); onTitle(view?.title.orEmpty()); onProgress(1f) }
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            loadError = null
+                            onProgress(0f)
+                            url?.let(onAddressChange)
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            url?.let(onAddressChange)
+                            onTitle(view?.title.orEmpty())
+                            onProgress(1f)
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: android.webkit.WebResourceRequest?,
+                            error: android.webkit.WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                loadError = error?.description?.toString() ?: "Ошибка загрузки"
+                            }
+                        }
+
+                        override fun onReceivedHttpError(
+                            view: WebView?,
+                            request: android.webkit.WebResourceRequest?,
+                            errorResponse: android.webkit.WebResourceResponse?
+                        ) {
+                            if (request?.isForMainFrame == true && errorResponse?.statusCode == 407) {
+                                loadError = "VPN/прокси требует авторизацию (HTTP 407)"
+                            }
+                        }
+
+                        override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                            handler?.cancel()
+                            loadError = "Сайт не прошёл проверку сертификата безопасности"
+                        }
                     }
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) { onProgress(newProgress / 100f) }
                         override fun onReceivedTitle(view: WebView?, title: String?) { title?.let(onTitle) }
                     }
+                    pageWebView = this
                     onWebView(this)
                     tag = url
                     loadUrl(url)
                 }
             },
             update = { view ->
+                pageWebView = view
                 onWebView(view)
                 if (view.tag != url) {
                     view.tag = url
@@ -581,12 +644,59 @@ private fun BrowserPage(
                 }
             }
         )
+            if (loadError != null) {
+                Surface(
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 8.dp
+                ) {
+                    Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("⚠️", fontSize = 28.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Не удалось открыть сайт", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            friendlyWebError(loadError.orEmpty()),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f),
+                            fontSize = 13.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(loadError.orEmpty(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = { loadError = null; onProgress(0f); pageWebView?.reload() }) {
+                            Icon(Icons.Default.Refresh, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Повторить")
+                        }
+                    }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
             IconButton(onClick = onForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Вперёд") }
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Обновить") }
             IconButton(onClick = onSave) { Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "В избранное", tint = theme.primary) }
         }
+    }
+}
+
+private fun friendlyWebError(error: String): String {
+    val normalized = error.lowercase()
+    return when {
+        "err_proxy" in normalized || "err_tunnel" in normalized || "407" in normalized ->
+            "VPN или прокси не пропускает соединение. Проверь настройки VPN и попробуй ещё раз."
+        "err_name_not_resolved" in normalized ->
+            "Не удалось найти адрес сайта. Проверь подключение VPN и его DNS."
+        "err_internet_disconnected" in normalized || "err_network_changed" in normalized ->
+            "Соединение прервалось. Проверь VPN и нажми «Повторить»."
+        "err_connection_timed_out" in normalized || "err_connection_refused" in normalized ->
+            "Сайт не ответил. Он может блокировать VPN-соединение — попробуй ещё раз."
+        "сертификат" in normalized || "ssl" in normalized || "cert" in normalized ->
+            "Не удалось безопасно проверить сертификат сайта. Проверь дату на телефоне и настройки VPN."
+        else -> "Проверь интернет и VPN. Некоторые сайты ограничивают доступ через VPN."
     }
 }
 
