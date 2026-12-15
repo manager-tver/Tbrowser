@@ -16,13 +16,13 @@ TBrowser is a native Android browser prototype built with Kotlin, Jetpack Compos
 
 Open this folder in Android Studio (Android Gradle Plugin 8.5.2, Kotlin 2.0.20), allow Gradle sync, then run the `app` configuration on an Android 8.0+ device or emulator. The project uses `compileSdk 34` and `minSdk 26`. A JDK 17 and Android SDK Platform 34 are required.
 
-Or from a machine with Gradle 8.7 and the Android SDK installed:
+This repository includes the Gradle Wrapper. On a machine with JDK 17 and Android SDK Platform 34 installed, build with:
 
 ```sh
-gradle assembleDebug
+./gradlew assembleDebug
 ```
 
-The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`. A GitHub Actions workflow also builds and tests the APK automatically on pushes to the TBrowser working branch and uploads it as a downloadable workflow artifact named `TBrowser-debug-APK`.
 
 ## Notes
 

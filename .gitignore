@@ -1,6 +1,7 @@
 # Gradle / Android Studio
 .gradle/
 **/build/
+/build-output/
 local.properties
 *.iml
 .idea/
