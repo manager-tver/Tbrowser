@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
@@ -160,6 +161,16 @@ class MainActivity : ComponentActivity() {
 
 private enum class MainTab { HOME, BOOKMARKS, SETTINGS }
 
+private fun userAgentForMode(context: Context, desktopMode: Boolean): String {
+    val mobileUserAgent = android.webkit.WebSettings.getDefaultUserAgent(context)
+    if (!desktopMode) return mobileUserAgent
+    return mobileUserAgent
+        .replace(Regex("\\(Linux; Android[^)]*\\)"), "(X11; Linux x86_64)")
+        .replace("; wv", "")
+        .replace("Version/4.0 ", "")
+        .replace(" Mobile", "")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BrowserRoot(
@@ -182,6 +193,7 @@ private fun BrowserRoot(
     val snack = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var pageUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var desktopMode by rememberSaveable { mutableStateOf(false) }
     var currentTitle by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var address by rememberSaveable { mutableStateOf("") }
@@ -263,6 +275,15 @@ private fun BrowserRoot(
                     onWebView = { webView = it },
                     onProgress = { progress = it },
                     onTitle = { currentTitle = it },
+                    desktopMode = desktopMode,
+                    onToggleDesktopMode = {
+                        val nextMode = !desktopMode
+                        desktopMode = nextMode
+                        webView?.let { browser ->
+                            browser.settings.userAgentString = userAgentForMode(context, nextMode)
+                            browser.reload()
+                        }
+                    },
                     theme = theme
                 )
             } else when (tab) {
@@ -567,6 +588,8 @@ private fun BrowserPage(
     onWebView: (WebView) -> Unit,
     onProgress: (Float) -> Unit,
     onTitle: (String) -> Unit,
+    desktopMode: Boolean,
+    onToggleDesktopMode: () -> Unit,
     theme: BrowserTheme
 ) {
     val context = LocalContext.current
@@ -648,6 +671,7 @@ private fun BrowserPage(
                     settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.setSupportMultipleWindows(false) // Route window.open into this tab.
                     settings.safeBrowsingEnabled = true
+                    settings.userAgentString = userAgentForMode(ctx, desktopMode)
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
@@ -660,6 +684,7 @@ private fun BrowserPage(
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             pageFinished = true
+                            if (loadError == "Сайт не прошёл проверку сертификата безопасности") loadError = null
                             view?.evaluateJavascript(
                                 "(function(){var s=document.getElementById('tbrowser-touch-style');if(!s){s=document.createElement('style');s.id='tbrowser-touch-style';(document.head||document.documentElement).appendChild(s)}s.textContent='html,body{touch-action:pan-x pan-y pinch-zoom!important;overscroll-behavior:auto!important}';})()",
                                 null
@@ -716,7 +741,13 @@ private fun BrowserPage(
 
                         override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
                             handler?.cancel()
-                            loadError = "Сайт не прошёл проверку сертификата безопасности"
+                            // Ignore certificate errors from embedded media/CDNs. Only report
+                            // an SSL failure when it belongs to the main document itself.
+                            val failedUrl = error?.url?.substringBefore("#")
+                            val mainDocumentUrl = (view?.url ?: url).substringBefore("#")
+                            if (!pageFinished && failedUrl != null && failedUrl == mainDocumentUrl) {
+                                loadError = "Сайт не прошёл проверку сертификата безопасности"
+                            }
                         }
                     }
                     webChromeClient = object : WebChromeClient() {
@@ -774,6 +805,20 @@ private fun BrowserPage(
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
             IconButton(onClick = onForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Вперёд") }
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Обновить") }
+            TextButton(
+                onClick = onToggleDesktopMode,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Default.DesktopWindows,
+                        contentDescription = if (desktopMode) "Переключить на мобильную версию" else "Переключить на версию для ПК",
+                        modifier = Modifier.size(20.dp),
+                        tint = if (desktopMode) theme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(if (desktopMode) "Моб." else "ПК", fontSize = 9.sp, lineHeight = 10.sp)
+                }
+            }
             IconButton(onClick = onSave) { Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "В избранное", tint = theme.primary) }
         }
     }
