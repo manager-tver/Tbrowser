@@ -22,7 +22,7 @@ This repository includes the Gradle Wrapper. On a machine with JDK 17 and Androi
 ./gradlew assembleDebug
 ```
 
-The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`. A GitHub Actions workflow also builds and tests the APK automatically on pushes to the TBrowser working branch and uploads it as a downloadable workflow artifact named `TBrowser-debug-APK`.
+The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`. A GitHub Actions workflow also builds and tests the APK automatically on pushes to the TBrowser working branch and uploads it as a downloadable workflow artifact named `TBrowser-debug-APK`. When manually run from GitHub Actions, it can also publish the APK as a GitHub prerelease so it can be downloaded directly from the repository's Releases page.
 
 ## Notes
 
