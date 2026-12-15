@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -74,6 +75,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -195,24 +197,18 @@ private fun BrowserRoot(
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
-    var pageUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    var desktopMode by rememberSaveable { mutableStateOf(false) }
-    var currentTitle by remember { mutableStateOf("") }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var address by rememberSaveable { mutableStateOf("") }
-    var progress by remember { mutableFloatStateOf(0f) }
+    val tabsState = remember { TabsState() }
+    var showTabs by remember { mutableStateOf(false) }
     var addingBookmark by remember { mutableStateOf(false) }
     var editingBookmark by remember { mutableStateOf<Bookmark?>(null) }
     var creatingFolder by remember { mutableStateOf(false) }
     var folderActions by remember { mutableStateOf<Folder?>(null) }
     var selectedFolder by remember { mutableStateOf<Long?>(-1L) }
 
-    BackHandler(enabled = pageUrl != null) {
-        val wv = webView
-        if (wv?.canGoBack() == true) wv.goBack() else {
-            pageUrl = null
-            address = ""
-        }
+    BackHandler(enabled = tabsState.visible) {
+        val activeTab = tabsState.active
+        val wv = activeTab?.let { tabsState.webViews[it.id] }
+        if (wv?.canGoBack() == true) wv.goBack() else tabsState.visible = false
     }
 
     val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -229,12 +225,9 @@ private fun BrowserRoot(
     }
 
     fun openAddress(input: String) {
-        val q = input.trim()
-        if (q.isBlank()) return
-        val destination = if (SearchEngines.isUrl(q)) SearchEngines.normalizeUrl(q)
-            else engine.urlTemplate.format(URLEncoder.encode(q, "UTF-8"))
-        pageUrl = destination
-        address = destination
+        val destination = resolveInput(input, engine) ?: return
+        val alreadyOpen = tabsState.items.firstOrNull { it.url == destination || it.address == destination }
+        if (alreadyOpen != null) tabsState.select(alreadyOpen.id) else tabsState.openNewTab(destination)
         tab = MainTab.HOME
     }
 
@@ -243,52 +236,94 @@ private fun BrowserRoot(
         contentWindowInsets = WindowInsets(0.dp),
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (pageUrl == null) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    NavigationBarItem(selected = tab == MainTab.HOME, onClick = { tab = MainTab.HOME }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
-                    NavigationBarItem(selected = tab == MainTab.BOOKMARKS, onClick = { tab = MainTab.BOOKMARKS }, icon = { Icon(Icons.Default.Bookmark, null) }, label = { Text("Закладки") })
-                    NavigationBarItem(selected = tab == MainTab.SETTINGS, onClick = { tab = MainTab.SETTINGS }, icon = { Icon(Icons.Default.Tune, null) }, label = { Text("Настроить") })
+            if (!tabsState.visible) {
+                Column {
+                    val activeTab = tabsState.active
+                    if (activeTab != null) {
+                        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { tabsState.visible = true }
+                                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Tab, null, tint = theme.primary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        activeTab.title.ifBlank { activeTab.url.ifBlank { "Новая вкладка" } },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        if (tabsState.items.size == 1) "Вернуться к вкладке" else "Открыто вкладок: ${tabsState.items.size}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f)
+                                    )
+                                }
+                                TextButton(onClick = { showTabs = true }) { Text("Все") }
+                            }
+                        }
+                    }
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        NavigationBarItem(selected = tab == MainTab.HOME, onClick = { tab = MainTab.HOME }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
+                        NavigationBarItem(selected = tab == MainTab.BOOKMARKS, onClick = { tab = MainTab.BOOKMARKS }, icon = { Icon(Icons.Default.Bookmark, null) }, label = { Text("Закладки") })
+                        NavigationBarItem(selected = tab == MainTab.SETTINGS, onClick = { tab = MainTab.SETTINGS }, icon = { Icon(Icons.Default.Tune, null) }, label = { Text("Настроить") })
+                    }
                 }
             }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (pageUrl != null) {
+            val activeTab = tabsState.active
+            if (tabsState.visible && activeTab != null) {
                 BrowserPage(
-                    url = pageUrl!!,
-                    address = address,
-                    title = currentTitle,
-                    progress = progress,
-                    saved = bookmarks.any { it.url == pageUrl || it.url == address },
-                    onAddressChange = { address = it },
-                    onGo = { openAddress(address) },
-                    onBack = { if (webView?.canGoBack() == true) webView?.goBack() else { pageUrl = null; address = "" } },
-                    onForward = { webView?.goForward() },
-                    onRefresh = { webView?.reload() },
-                    onSave = {
-                        val target = webView?.url ?: pageUrl!!
-                        val found = bookmarks.firstOrNull { it.url == target }
-                        if (found != null) {
-                            vm.deleteBookmark(found)
-                            scope.launch { snack.showSnackbar("Удалено из закладок") }
-                        } else {
-                            vm.addBookmark(webView?.title?.takeIf { it.isNotBlank() } ?: currentTitle.ifBlank { target }, target)
-                            scope.launch { snack.showSnackbar("Добавлено в закладки ⭐") }
+                    tab = activeTab,
+                    webViews = tabsState.webViews,
+                    saved = bookmarks.any { it.url == activeTab.url || it.url == activeTab.address },
+                    onAddressChange = { activeTab.address = it },
+                    onGo = { input ->
+                        resolveInput(input, engine)?.let { destination ->
+                            activeTab.url = destination
+                            activeTab.address = destination
                         }
                     },
-                    onWebView = { webView = it },
-                    onProgress = { progress = it },
-                    onTitle = { currentTitle = it },
-                    desktopMode = desktopMode,
+                    onBack = {
+                        val wv = tabsState.webViews[activeTab.id]
+                        if (wv?.canGoBack() == true) wv.goBack() else tabsState.visible = false
+                    },
+                    onForward = { tabsState.webViews[activeTab.id]?.goForward() },
+                    onRefresh = { tabsState.webViews[activeTab.id]?.reload() },
+                    onSave = {
+                        val target = tabsState.webViews[activeTab.id]?.url?.takeIf { it.startsWith("http") } ?: activeTab.url
+                        if (target.isNotBlank()) {
+                            val found = bookmarks.firstOrNull { it.url == target }
+                            if (found != null) {
+                                vm.deleteBookmark(found)
+                                scope.launch { snack.showSnackbar("Удалено из закладок") }
+                            } else {
+                                vm.addBookmark(activeTab.title.ifBlank { target }, target)
+                                scope.launch { snack.showSnackbar("Добавлено в закладки ⭐") }
+                            }
+                        }
+                    },
                     onToggleDesktopMode = {
-                        val nextMode = !desktopMode
-                        desktopMode = nextMode
-                        webView?.let { browser ->
+                        val nextMode = !activeTab.desktop
+                        activeTab.desktop = nextMode
+                        tabsState.webViews[activeTab.id]?.let { browser ->
                             browser.settings.userAgentString = userAgentForMode(context, nextMode)
                             browser.reload()
                         }
                     },
-                    theme = theme
+                    onOpenTabs = { showTabs = true },
+                    onOpenMenu = {
+                        tabsState.visible = false
+                        tab = MainTab.HOME
+                    },
+                    tabCount = tabsState.items.size,
+                    theme = theme,
+                    engine = engine
                 )
             } else when (tab) {
                 MainTab.HOME -> HomeScreen(
@@ -369,6 +404,23 @@ private fun BrowserRoot(
                 folderActions = null
                 scope.launch { snack.showSnackbar("Папка «${folder.name}» удалена") }
             }
+        )
+    }
+    if (showTabs) {
+        TabsSheet(
+            tabs = tabsState.items,
+            activeId = tabsState.activeId,
+            theme = theme,
+            onSelect = { id ->
+                tabsState.select(id)
+                showTabs = false
+            },
+            onClose = { id -> tabsState.close(id) },
+            onNew = {
+                tabsState.openNewTab("")
+                showTabs = false
+            },
+            onDismiss = { showTabs = false }
         )
     }
 }
@@ -582,17 +634,17 @@ private fun siteHost(url: String): String? {
 }
 
 @Composable
-private fun SiteIcon(bookmark: Bookmark, theme: BrowserTheme, size: Int) {
-    val host = remember(bookmark.url) { siteHost(bookmark.url) }
+private fun SiteIcon(url: String, title: String, theme: BrowserTheme, size: Int) {
+    val host = remember(url) { siteHost(url) }
     val sources = remember(host) {
         if (host == null) emptyList() else listOf(
             "https://favicon.yandex.net/favicon/v2/$host?size=64",
             "https://$host/favicon.ico"
         )
     }
-    var attempt by remember(bookmark.id, host) { mutableIntStateOf(0) }
+    var attempt by remember(url) { mutableIntStateOf(0) }
     val source = sources.getOrNull(attempt)
-    var loaded by remember(bookmark.id, source) { mutableStateOf(false) }
+    var loaded by remember(url, source) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(13.dp),
         color = if (source == null) theme.primary.copy(alpha = .12f) else Color.White,
@@ -610,8 +662,8 @@ private fun SiteIcon(bookmark: Bookmark, theme: BrowserTheme, size: Int) {
                 )
             }
             if (!loaded) {
-                val letter = remember(bookmark.title) {
-                    (bookmark.title.firstOrNull() ?: '•').uppercaseChar().toString()
+                val letter = remember(title) {
+                    (title.firstOrNull() ?: '•').uppercaseChar().toString()
                 }
                 Text(letter, fontWeight = FontWeight.Bold, fontSize = (size / 2).sp, color = theme.primary)
             }
@@ -629,7 +681,7 @@ private fun BookmarkCard(bookmark: Bookmark, theme: BrowserTheme, modifier: Modi
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                SiteIcon(bookmark, theme, size = 42)
+                SiteIcon(url = bookmark.url, title = bookmark.title, theme = theme, size = 42)
                 Icon(Icons.Default.Star, null, modifier = Modifier.size(17.dp), tint = theme.accent)
             }
             Column {
@@ -667,26 +719,186 @@ private class TouchFriendlyWebView(context: Context) : WebView(context) {
     }
 }
 
+private class BrowserTab(val id: Long, initialUrl: String) {
+    var url by mutableStateOf(initialUrl)
+    var address by mutableStateOf(initialUrl)
+    var title by mutableStateOf("")
+    var progress by mutableFloatStateOf(0f)
+    var error by mutableStateOf<String?>(null)
+    var desktop by mutableStateOf(false)
+    var finished = false
+}
+
+private class TabsState {
+    val items = mutableStateListOf<BrowserTab>()
+    var activeId by mutableStateOf<Long?>(null)
+    var visible by mutableStateOf(false)
+    val webViews = mutableMapOf<Long, WebView>()
+    private var nextId = 1L
+
+    val active: BrowserTab? get() = items.firstOrNull { it.id == activeId }
+
+    fun openNewTab(url: String): BrowserTab {
+        val created = BrowserTab(nextId++, url)
+        items.add(created)
+        activeId = created.id
+        visible = true
+        return created
+    }
+
+    fun close(id: Long) {
+        val index = items.indexOfFirst { it.id == id }
+        if (index < 0) return
+        items.removeAt(index)
+        webViews.remove(id)?.let { view ->
+            view.stopLoading()
+            view.webViewClient = WebViewClient()
+            view.webChromeClient = null
+            // Destroy after the current frame so Compose can detach the view first.
+            view.post { runCatching { view.destroy() } }
+        }
+        if (activeId == id) {
+            activeId = items.getOrNull(index)?.id ?: items.getOrNull(index - 1)?.id
+        }
+        if (items.isEmpty()) visible = false
+    }
+
+    fun select(id: Long) {
+        activeId = id
+        visible = true
+    }
+}
+
+private fun resolveInput(input: String, engine: SearchEngine): String? {
+    val query = input.trim()
+    if (query.isBlank()) return null
+    return if (SearchEngines.isUrl(query)) SearchEngines.normalizeUrl(query)
+    else engine.urlTemplate.format(URLEncoder.encode(query, "UTF-8"))
+}
+
 @SuppressLint("SetJavaScriptEnabled")
+private fun createTabWebView(ctx: Context, tab: BrowserTab): WebView {
+    return TouchFriendlyWebView(ctx).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.loadsImagesAutomatically = true
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        settings.setSupportZoom(true)
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        // Keep WebView's genuine User-Agent. Partially impersonating Chrome can
+        // break anti-bot checks because the underlying browser is still WebView.
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.setSupportMultipleWindows(false) // Route window.open into this tab.
+        settings.safeBrowsingEnabled = true
+        settings.userAgentString = userAgentForMode(ctx, tab.desktop)
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                tab.error = null
+                tab.finished = false
+                tab.progress = 0f
+                url?.let { tab.address = it }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                tab.finished = true
+                if (tab.error == "Сайт не прошёл проверку сертификата безопасности") tab.error = null
+                view?.evaluateJavascript(
+                    "(function(){var s=document.getElementById('tbrowser-touch-style');if(!s){s=document.createElement('style');s.id='tbrowser-touch-style';(document.head||document.documentElement).appendChild(s)}s.textContent='html,body{touch-action:pan-x pan-y pinch-zoom!important;overscroll-behavior:auto!important}';})()",
+                    null
+                )
+                url?.let { tab.address = it }
+                tab.title = view?.title.orEmpty()
+                tab.progress = 1f
+
+                // Some sites finish the request but leave an empty WebView after
+                // a failed CAPTCHA/redirect. Detect a genuinely empty document so
+                // the user gets feedback instead of a silent white screen.
+                val finishedUrl = url
+                view?.let { page ->
+                    page.postDelayed({
+                        if (finishedUrl != null && page.url == finishedUrl && tab.finished && tab.error == null) {
+                            page.evaluateJavascript(
+                                "(function(){var b=document.body;if(!b)return true;var text=(b.innerText||'').trim();var media=Array.from(b.querySelectorAll('img,canvas,iframe,video,svg,button,input,textarea,select,main,article,[role=main]'));var visible=media.some(function(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'});return !text&&!visible})()"
+                            ) { result ->
+                                if (result == "true" && page.url == finishedUrl && tab.error == null) {
+                                    tab.error = "Сайт загрузился, но оставил пустую страницу. Возможно, встроенный браузер не поддержал переход после CAPTCHA."
+                                }
+                            }
+                        }
+                    }, 5_000)
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+                error: android.webkit.WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true) {
+                    val description = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                        ?: "Неизвестная ошибка WebView"
+                    val code = error?.errorCode?.let { " (код $it)" }.orEmpty()
+                    tab.error = "$description$code"
+                    tab.progress = 1f
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+                errorResponse: android.webkit.WebResourceResponse?
+            ) {
+                val status = errorResponse?.statusCode
+                if (request?.isForMainFrame == true && status != null && status >= 400) {
+                    val reason = errorResponse?.reasonPhrase.orEmpty()
+                    tab.error = "Сайт ответил ошибкой HTTP $status${if (reason.isBlank()) "" else ": $reason"}"
+                    tab.progress = 1f
+                }
+            }
+
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                handler?.cancel()
+                // Ignore certificate errors from embedded media/CDNs. Only report
+                // an SSL failure when it belongs to the main document itself.
+                val failedUrl = error?.url?.substringBefore("#")
+                val mainDocumentUrl = (view?.url ?: tab.url).substringBefore("#")
+                if (!tab.finished && failedUrl != null && failedUrl == mainDocumentUrl) {
+                    tab.error = "Сайт не прошёл проверку сертификата безопасности"
+                }
+            }
+        }
+        webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) { tab.progress = newProgress / 100f }
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                title?.let { tab.title = it }
+            }
+        }
+        tag = tab.url
+        if (tab.url.isNotBlank()) loadUrl(tab.url)
+    }
+}
+
 @Composable
 private fun BrowserPage(
-    url: String,
-    address: String,
-    title: String,
-    progress: Float,
+    tab: BrowserTab,
+    webViews: MutableMap<Long, WebView>,
     saved: Boolean,
     onAddressChange: (String) -> Unit,
-    onGo: () -> Unit,
+    onGo: (String) -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onRefresh: () -> Unit,
     onSave: () -> Unit,
-    onWebView: (WebView) -> Unit,
-    onProgress: (Float) -> Unit,
-    onTitle: (String) -> Unit,
-    desktopMode: Boolean,
     onToggleDesktopMode: () -> Unit,
-    theme: BrowserTheme
+    onOpenTabs: () -> Unit,
+    onOpenMenu: () -> Unit,
+    tabCount: Int,
+    theme: BrowserTheme,
+    engine: SearchEngine
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -696,31 +908,22 @@ private fun BrowserPage(
         keyboardController?.hide()
         focusManager.clearFocus()
     }
-    var loadError by remember(url) { mutableStateOf<String?>(null) }
-    var pageWebView by remember { mutableStateOf<WebView?>(null) }
-    var pageFinished by remember(url) { mutableStateOf(false) }
-    val latestWebView = rememberUpdatedState(pageWebView)
-    val latestLoadError = rememberUpdatedState(loadError)
-
     fun retryPage() {
-        loadError = null
-        pageFinished = false
-        onProgress(0f)
-        onRefresh()
+        tab.error = null
+        tab.progress = 0f
+        tab.finished = false
+        webViews[tab.id]?.reload()
     }
 
-    DisposableEffect(context) {
+    DisposableEffect(context, tab.id) {
         val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 // A VPN may become the default network after the first request failed.
                 // Retry that page once the system reports the new route.
-                latestWebView.value?.post {
-                    if (latestLoadError.value != null) {
-                        loadError = null
-                        pageFinished = false
-                        onProgress(0f)
-                        latestWebView.value?.reload()
+                webViews[tab.id]?.post {
+                    if (tab.error != null && tab.url.isNotBlank()) {
+                        retryPage()
                     }
                 }
             }
@@ -733,139 +936,71 @@ private fun BrowserPage(
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
             Row(Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(
-                    value = address,
+                    value = tab.address,
                     onValueChange = onAddressChange,
                     singleLine = true,
                     modifier = Modifier.weight(1f).padding(vertical = 12.dp).onFocusChanged { addressFocused = it.isFocused },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { hideKeyboard(); onGo() })
+                    keyboardActions = KeyboardActions(onGo = { hideKeyboard(); onGo(tab.address) }),
+                    decorationBox = { inner ->
+                        Box {
+                            if (tab.address.isEmpty()) Text("Поиск в ${engine.name} или адрес", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), fontSize = 13.sp)
+                            inner()
+                        }
+                    }
                 )
                 if (addressFocused) IconButton(onClick = { hideKeyboard() }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.KeyboardArrowDown, "Скрыть клавиатуру")
                 }
                 IconButton(onClick = onSave, modifier = Modifier.size(36.dp)) { Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "Добавить в закладки", tint = theme.primary) }
             }
-            IconButton(onClick = { retryPage() }) { Icon(Icons.Default.Refresh, "Обновить") }
-        }
-        if (progress in 0.01f..0.99f) androidx.compose.material3.LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth(), color = theme.primary)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                TouchFriendlyWebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
-                    settings.setSupportZoom(true)
-                    settings.builtInZoomControls = true
-                    settings.displayZoomControls = false
-                    // Keep WebView's genuine User-Agent. Partially impersonating Chrome can
-                    // break anti-bot checks because the underlying browser is still WebView.
-                    settings.javaScriptCanOpenWindowsAutomatically = true
-                    settings.setSupportMultipleWindows(false) // Route window.open into this tab.
-                    settings.safeBrowsingEnabled = true
-                    settings.userAgentString = userAgentForMode(ctx, desktopMode)
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            loadError = null
-                            pageFinished = false
-                            onProgress(0f)
-                            url?.let(onAddressChange)
-                        }
-
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            pageFinished = true
-                            if (loadError == "Сайт не прошёл проверку сертификата безопасности") loadError = null
-                            view?.evaluateJavascript(
-                                "(function(){var s=document.getElementById('tbrowser-touch-style');if(!s){s=document.createElement('style');s.id='tbrowser-touch-style';(document.head||document.documentElement).appendChild(s)}s.textContent='html,body{touch-action:pan-x pan-y pinch-zoom!important;overscroll-behavior:auto!important}';})()",
-                                null
-                            )
-                            url?.let(onAddressChange)
-                            onTitle(view?.title.orEmpty())
-                            onProgress(1f)
-
-                            // Some sites finish the request but leave an empty WebView after
-                            // a failed CAPTCHA/redirect. Detect a genuinely empty document so
-                            // the user gets feedback instead of a silent white screen.
-                            val finishedUrl = url
-                            view?.let { page ->
-                                page.postDelayed({
-                                    if (finishedUrl != null && page.url == finishedUrl && pageFinished && loadError == null) {
-                                        page.evaluateJavascript(
-                                            "(function(){var b=document.body;if(!b)return true;var text=(b.innerText||'').trim();var media=Array.from(b.querySelectorAll('img,canvas,iframe,video,svg,button,input,textarea,select,main,article,[role=main]'));var visible=media.some(function(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'});return !text&&!visible})()"
-                                        ) { result ->
-                                            if (result == "true" && page.url == finishedUrl && loadError == null) {
-                                                loadError = "Сайт загрузился, но оставил пустую страницу. Возможно, встроенный браузер не поддержал переход после CAPTCHA."
-                                            }
-                                        }
-                                    }
-                                }, 5_000)
-                            }
-                        }
-
-                        override fun onReceivedError(
-                            view: WebView?,
-                            request: android.webkit.WebResourceRequest?,
-                            error: android.webkit.WebResourceError?
-                        ) {
-                            if (request?.isForMainFrame == true) {
-                                val description = error?.description?.toString()?.takeIf { it.isNotBlank() }
-                                    ?: "Неизвестная ошибка WebView"
-                                val code = error?.errorCode?.let { " (код $it)" }.orEmpty()
-                                loadError = "$description$code"
-                                onProgress(1f)
-                            }
-                        }
-
-                        override fun onReceivedHttpError(
-                            view: WebView?,
-                            request: android.webkit.WebResourceRequest?,
-                            errorResponse: android.webkit.WebResourceResponse?
-                        ) {
-                            val status = errorResponse?.statusCode
-                            if (request?.isForMainFrame == true && status != null && status >= 400) {
-                                val reason = errorResponse?.reasonPhrase.orEmpty()
-                                loadError = "Сайт ответил ошибкой HTTP $status${if (reason.isBlank()) "" else ": $reason"}"
-                                onProgress(1f)
-                            }
-                        }
-
-                        override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
-                            handler?.cancel()
-                            // Ignore certificate errors from embedded media/CDNs. Only report
-                            // an SSL failure when it belongs to the main document itself.
-                            val failedUrl = error?.url?.substringBefore("#")
-                            val mainDocumentUrl = (view?.url ?: url).substringBefore("#")
-                            if (!pageFinished && failedUrl != null && failedUrl == mainDocumentUrl) {
-                                loadError = "Сайт не прошёл проверку сертификата безопасности"
-                            }
-                        }
-                    }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) { onProgress(newProgress / 100f) }
-                        override fun onReceivedTitle(view: WebView?, title: String?) { title?.let(onTitle) }
-                    }
-                    pageWebView = this
-                    onWebView(this)
-                    tag = url
-                    loadUrl(url)
+            Box {
+                IconButton(onClick = onOpenTabs) {
+                    Icon(Icons.Default.Tab, "Вкладки", tint = if (tabCount > 1) theme.primary else MaterialTheme.colorScheme.onSurface)
                 }
-            },
-            update = { view ->
-                pageWebView = view
-                onWebView(view)
-                if (view.tag != url) {
-                    view.tag = url
-                    view.loadUrl(url)
+                if (tabCount > 1) {
+                    Surface(
+                        shape = CircleShape,
+                        color = theme.primary,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).size(16.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("$tabCount", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
-        )
-            if (loadError != null) {
+        }
+        if (tab.progress in 0.01f..0.99f) androidx.compose.material3.LinearProgressIndicator(progress = tab.progress, modifier = Modifier.fillMaxWidth(), color = theme.primary)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (tab.url.isBlank()) {
+                NewTabScreen(theme, onOpenMenu)
+            } else {
+                key(tab.id) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            val cached = webViews[tab.id]
+                            if (cached != null) {
+                                // A WebView kept alive for a background tab still belongs to
+                                // the old AndroidView holder, so detach it before re-use.
+                                (cached.parent as? android.view.ViewGroup)?.removeView(cached)
+                                cached
+                            } else {
+                                createTabWebView(ctx, tab).also { created -> webViews[tab.id] = created }
+                            }
+                        },
+                        update = { view ->
+                            if (view.tag != tab.url) {
+                                view.tag = tab.url
+                                view.loadUrl(tab.url)
+                            }
+                        }
+                    )
+                }
+            }
+            if (tab.error != null) {
                 Surface(
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(16.dp),
@@ -878,15 +1013,15 @@ private fun BrowserPage(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Не удалось открыть сайт", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                                Text(friendlyWebError(loadError.orEmpty()), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .75f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(loadError.orEmpty(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(friendlyWebError(tab.error.orEmpty()), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .75f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(tab.error.orEmpty(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             IconButton(onClick = { retryPage() }) { Icon(Icons.Default.Refresh, "Повторить") }
-                            IconButton(onClick = { loadError = null }) { Icon(Icons.Default.Close, "Скрыть сообщение") }
+                            IconButton(onClick = { tab.error = null }) { Icon(Icons.Default.Close, "Скрыть сообщение") }
                         }
                         TextButton(
                             onClick = {
-                                val target = pageWebView?.url?.takeIf { it.startsWith("http") } ?: url
+                                val target = webViews[tab.id]?.url?.takeIf { it.startsWith("http") } ?: tab.url
                                 runCatching {
                                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(target)))
                                 }
@@ -897,7 +1032,11 @@ private fun BrowserPage(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
             IconButton(onClick = onForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Вперёд") }
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Обновить") }
@@ -908,14 +1047,114 @@ private fun BrowserPage(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         Icons.Default.DesktopWindows,
-                        contentDescription = if (desktopMode) "Переключить на мобильную версию" else "Переключить на версию для ПК",
+                        contentDescription = if (tab.desktop) "Переключить на мобильную версию" else "Переключить на версию для ПК",
                         modifier = Modifier.size(20.dp),
-                        tint = if (desktopMode) theme.primary else MaterialTheme.colorScheme.onSurface
+                        tint = if (tab.desktop) theme.primary else MaterialTheme.colorScheme.onSurface
                     )
-                    Text(if (desktopMode) "Моб." else "ПК", fontSize = 9.sp, lineHeight = 10.sp)
+                    Text(if (tab.desktop) "Моб." else "ПК", fontSize = 9.sp, lineHeight = 10.sp)
                 }
             }
-            IconButton(onClick = onSave) { Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "В избранное", tint = theme.primary) }
+            TextButton(
+                onClick = onOpenMenu,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Home, "В главное меню", modifier = Modifier.size(20.dp), tint = theme.primary)
+                    Text("Меню", fontSize = 9.sp, lineHeight = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewTabScreen(theme: BrowserTheme, onOpenMenu: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        TLogo(theme, 64)
+        Spacer(Modifier.height(16.dp))
+        Text("Новая вкладка", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Введи адрес сверху или выбери сайт на главной",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = .6f)
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onOpenMenu, shape = RoundedCornerShape(14.dp)) {
+            Icon(Icons.Default.Home, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Открыть главную")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TabsSheet(
+    tabs: List<BrowserTab>,
+    activeId: Long?,
+    theme: BrowserTheme,
+    onSelect: (Long) -> Unit,
+    onClose: (Long) -> Unit,
+    onNew: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Вкладки ($tabs.size)", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                TextButton(onClick = onNew) {
+                    Icon(Icons.Default.Add, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Новая")
+                }
+            }
+            if (tabs.isEmpty()) {
+                Text("Нет открытых вкладок", color = MaterialTheme.colorScheme.onBackground.copy(alpha = .6f), modifier = Modifier.padding(vertical = 20.dp))
+            } else {
+                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(tabs, key = { it.id }) { item ->
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (item.id == activeId) theme.primary.copy(alpha = .12f) else MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    Modifier.weight(1f).clickable { onSelect(item.id) }.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SiteIcon(url = item.url, title = item.title, theme = theme, size = 34)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            item.title.ifBlank { item.url.ifBlank { "Новая вкладка" } },
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            item.address.ifBlank { "Пустая вкладка" },
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f)
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { onClose(item.id) }) { Icon(Icons.Default.Close, "Закрыть вкладку") }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
         }
     }
 }
@@ -1004,7 +1243,7 @@ private fun BookmarkRow(bookmark: Bookmark, folders: List<Folder>, theme: Browse
     var chooseFolder by remember { mutableStateOf(false) }
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { onOpen(bookmark.url) }.padding(start = 13.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            SiteIcon(bookmark, theme, size = 44)
+            SiteIcon(url = bookmark.url, title = bookmark.title, theme = theme, size = 44)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(bookmark.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

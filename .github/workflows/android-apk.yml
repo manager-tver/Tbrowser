@@ -42,7 +42,13 @@ jobs:
         run: sdkmanager "platform-tools" "platforms;android-${ANDROID_PLATFORM}" "build-tools;${BUILD_TOOLS}"
 
       - name: Build debug APK and run unit tests
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest 2>&1 | tee build.log
+
+      - name: Show build errors in the job summary
+        if: failure()
+        run: |
+          # Keep the tail of the Gradle output readable from the checks API.
+          { echo '```'; tail -n 200 build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify APK signing certificate
         run: |
