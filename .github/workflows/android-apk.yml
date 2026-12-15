@@ -44,6 +44,19 @@ jobs:
       - name: Build debug APK and run unit tests
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
 
+      - name: Verify APK signing certificate
+        run: |
+          # Every TBrowser APK must carry the same certificate, otherwise Android
+          # rejects the update and asks to uninstall the previous version.
+          expected="F723EB28082564277ED80366E92768841DE28BC5DC64E0AE22AE4A9A89CFC7B3"
+          certs="$("$ANDROID_HOME/build-tools/${BUILD_TOOLS}/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)"
+          echo "$certs"
+          actual="$(echo "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+          if [ "$actual" != "$expected" ]; then
+            echo "APK is signed with an unexpected key ($actual), updates would require uninstalling the app." >&2
+            exit 1
+          fi
+
       - name: Upload installable APK
         uses: actions/upload-artifact@v7
         with:
@@ -62,5 +75,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "TBrowser Android APK build ${GITHUB_RUN_NUMBER}" \
-            --notes "Installable debug build of TBrowser. This APK is debug-signed and is intended for direct testing, not Google Play distribution." \
+            --notes "Installable build of TBrowser signed with the stable TBrowser key, so it installs over the previous version and keeps your bookmarks, folders and settings. Version name and code are listed inside the app build; this APK is not distributed via Google Play." \
             --prerelease

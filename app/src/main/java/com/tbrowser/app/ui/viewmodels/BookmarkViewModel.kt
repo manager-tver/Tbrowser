@@ -77,6 +77,12 @@ class BookmarkViewModel(
         }
     }
 
+    fun renameFolder(folder: Folder, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank() || trimmed == folder.name) return
+        viewModelScope.launch { repository.updateFolder(folder.copy(name = trimmed)) }
+    }
+
     fun updateFolder(folder: Folder) {
         viewModelScope.launch { repository.updateFolder(folder) }
     }
