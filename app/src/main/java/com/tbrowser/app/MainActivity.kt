@@ -420,9 +420,9 @@ private fun HomeScreen(
             item { ClubBanner(theme) }
             item {
                 Image(
-                    painter = painterResource(id = R.drawable.tbrowser_brand),
+                    painter = painterResource(id = R.drawable.anton_brand_badge),
                     contentDescription = "Фирменный логотип Антона",
-                    modifier = Modifier.fillMaxWidth().aspectRatio(300f / 71f).clip(RoundedCornerShape(16.dp)),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 110f).clip(RoundedCornerShape(16.dp)),
                     contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
                 )
             }
@@ -552,6 +552,9 @@ private fun BrowserPage(
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.setSupportMultipleWindows(false)
                     settings.safeBrowsingEnabled = true
