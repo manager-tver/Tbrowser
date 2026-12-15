@@ -16,65 +16,69 @@ data class BrowserTheme(
     val accent: Color,
     val isDark: Boolean,
     val gradientStart: Color,
-    val gradientEnd: Color
+    val gradientEnd: Color,
+    val clubMark: String? = null
 )
 
 object Themes {
     val Zenit = BrowserTheme(
         id = "zenit",
         name = "Зенит",
-        description = "Сине-бело-голубой • Санкт-Петербург",
-        primary = Color(0xFF0072CE),
-        secondary = Color(0xFF00A0E3),
-        background = Color(0xFFF0F7FF),
+        description = "Сине-бело-голубые • Санкт-Петербург",
+        primary = Color(0xFF0073CE),
+        secondary = Color(0xFF19BDF2),
+        background = Color(0xFFEAF8FF),
         surface = Color(0xFFFFFFFF),
         onPrimary = Color.White,
         onBackground = Color(0xFF0A1F33),
         onSurface = Color(0xFF0A1F33),
-        accent = Color(0xFF00C2FF),
+        accent = Color(0xFF00B8FF),
         isDark = false,
-        gradientStart = Color(0xFF0072CE),
-        gradientEnd = Color(0xFF00A0E3)
+        gradientStart = Color(0xFF006CC5),
+        gradientEnd = Color(0xFF16BDF0),
+        clubMark = "З"
     )
 
     val CSKA = BrowserTheme(
         id = "cska",
         name = "ЦСКА",
-        description = "Красно-синий • Москва",
-        primary = Color(0xFFED1C24),
-        secondary = Color(0xFF0033A0),
-        background = Color(0xFFFFF5F5),
+        description = "Красно-синие • Москва",
+        primary = Color(0xFFE21D2B),
+        secondary = Color(0xFF0647A8),
+        background = Color(0xFFF2F6FF),
         surface = Color(0xFFFFFFFF),
         onPrimary = Color.White,
         onBackground = Color(0xFF1A0A0A),
         onSurface = Color(0xFF1A0A0A),
-        accent = Color(0xFF0033A0),
+        accent = Color(0xFF0647A8),
         isDark = false,
-        gradientStart = Color(0xFFED1C24),
-        gradientEnd = Color(0xFF0033A0)
+        gradientStart = Color(0xFFE21D2B),
+        gradientEnd = Color(0xFF0647A8),
+        clubMark = "Ц"
     )
 
     val RealMadrid = BrowserTheme(
         id = "realmadrid",
         name = "Реал Мадрид",
-        description = "Белый и золотой • Мадрид",
-        primary = Color(0xFF1A1A1A),
-        secondary = Color(0xFFC9A227),
-        background = Color(0xFFF9F7F0),
+        description = "Королевский синий и золото • Мадрид",
+        primary = Color(0xFF123A8C),
+        secondary = Color(0xFFF1C644),
+        background = Color(0xFFF2F6FF),
         surface = Color(0xFFFFFFFF),
         onPrimary = Color.White,
-        onBackground = Color(0xFF1A1A1A),
-        onSurface = Color(0xFF1A1A1A),
-        accent = Color(0xFFC9A227),
+        onBackground = Color(0xFF102044),
+        onSurface = Color(0xFF102044),
+        accent = Color(0xFFE0AB18),
         isDark = false,
-        gradientStart = Color(0xFF1A1A1A),
-        gradientEnd = Color(0xFFC9A227)
+        gradientStart = Color(0xFF123A8C),
+        gradientEnd = Color(0xFFF1C644),
+        clubMark = "RM"
     )
 
     val Spartak = BrowserTheme(
         id = "spartak",
         name = "Спартак",
-        description = "Красный • Москва",
+        description = "Ярко-красный • Москва",
         primary = Color(0xFFE30613),
         secondary = Color(0xFF8B0000),
         background = Color(0xFFFFF0F0),
@@ -82,10 +86,11 @@ object Themes {
         onPrimary = Color.White,
         onBackground = Color(0xFF330000),
         onSurface = Color(0xFF330000),
-        accent = Color(0xFFFF3B30),
+        accent = Color(0xFFFF4B55),
         isDark = false,
-        gradientStart = Color(0xFFE30613),
-        gradientEnd = Color(0xFF8B0000)
+        gradientStart = Color(0xFFF20D24),
+        gradientEnd = Color(0xFF980018),
+        clubMark = "С"
     )
 
     val Barcelona = BrowserTheme(
@@ -99,50 +104,53 @@ object Themes {
         onPrimary = Color.White,
         onBackground = Color(0xFF1A0033),
         onSurface = Color(0xFF1A0033),
-        accent = Color(0xFFEDBB00),
+        accent = Color(0xFFF2C300),
         isDark = false,
         gradientStart = Color(0xFFA50044),
-        gradientEnd = Color(0xFF004D98)
+        gradientEnd = Color(0xFF004D98),
+        clubMark = "B"
     )
 
     val ManCity = BrowserTheme(
         id = "mancity",
         name = "Ман Сити",
-        description = "Небесно-голубой • Манчестер",
-        primary = Color(0xFF6CABDD),
-        secondary = Color(0xFF1C2C5B),
+        description = "Небесно-голубые • Манчестер",
+        primary = Color(0xFF1689C9),
+        secondary = Color(0xFF9ED8F5),
         background = Color(0xFFF0F8FF),
         surface = Color(0xFFFFFFFF),
         onPrimary = Color.White,
         onBackground = Color(0xFF0A1A2E),
         onSurface = Color(0xFF0A1A2E),
-        accent = Color(0xFF6CABDD),
+        accent = Color(0xFF1689C9),
         isDark = false,
-        gradientStart = Color(0xFF6CABDD),
-        gradientEnd = Color(0xFF1C2C5B)
+        gradientStart = Color(0xFF39A9E8),
+        gradientEnd = Color(0xFF1376B5),
+        clubMark = "MC"
     )
 
     val Liverpool = BrowserTheme(
         id = "liverpool",
         name = "Ливерпуль",
-        description = "Красный • Ливерпуль",
+        description = "Красный и золотой • Ливерпуль",
         primary = Color(0xFFC8102E),
-        secondary = Color(0xFF00B2A9),
+        secondary = Color(0xFFF2D45C),
         background = Color(0xFFFFF5F5),
         surface = Color(0xFFFFFFFF),
         onPrimary = Color.White,
         onBackground = Color(0xFF2A0000),
         onSurface = Color(0xFF2A0000),
-        accent = Color(0xFF00B2A9),
+        accent = Color(0xFFF2D45C),
         isDark = false,
-        gradientStart = Color(0xFFC8102E),
-        gradientEnd = Color(0xFF8B0000)
+        gradientStart = Color(0xFFD71936),
+        gradientEnd = Color(0xFFA30D24),
+        clubMark = "L"
     )
 
     val Dynamo = BrowserTheme(
         id = "dynamo",
         name = "Динамо",
-        description = "Синий • Москва",
+        description = "Глубокий синий • Москва",
         primary = Color(0xFF0057B7),
         secondary = Color(0xFFFFFFFF),
         background = Color(0xFFF0F7FF),
@@ -152,14 +160,15 @@ object Themes {
         onSurface = Color(0xFF001A33),
         accent = Color(0xFF0057B7),
         isDark = false,
-        gradientStart = Color(0xFF0057B7),
-        gradientEnd = Color(0xFF003366)
+        gradientStart = Color(0xFF0570D5),
+        gradientEnd = Color(0xFF003B83),
+        clubMark = "Д"
     )
 
     val Loko = BrowserTheme(
         id = "loko",
         name = "Локомотив",
-        description = "Красно-зелёный • Москва",
+        description = "Красно-зелёные • Москва",
         primary = Color(0xFFE30613),
         secondary = Color(0xFF007A33),
         background = Color(0xFFF5FFF5),
@@ -170,7 +179,8 @@ object Themes {
         accent = Color(0xFF007A33),
         isDark = false,
         gradientStart = Color(0xFFE30613),
-        gradientEnd = Color(0xFF007A33)
+        gradientEnd = Color(0xFF00833E),
+        clubMark = "Л"
     )
 
     val Dark = BrowserTheme(

@@ -13,6 +13,11 @@ class SearchEnginesTest {
     }
 
     @Test
+    fun onlyOffersTheRequestedSearchProviders() {
+        assertEquals(listOf("zen", "yandex", "google"), SearchEngines.all.map { it.id })
+    }
+
+    @Test
     fun buildsEncodedSearchUrl() {
         val url = SearchEngines.buildSearchUrl(SearchEngines.Zen, "футбол и голы")
         assertTrue(url.startsWith("https://dzen.ru/search?query="))

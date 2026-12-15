@@ -14,7 +14,9 @@ import androidx.core.view.WindowCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -82,6 +84,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -414,15 +417,50 @@ private fun HomeScreen(
                     Icon(Icons.Default.Bookmark, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Управлять закладками")
                 }
             }
+            item { ClubBanner(theme) }
             item {
-                Surface(shape = RoundedCornerShape(18.dp), color = theme.primary.copy(alpha = .09f), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("🏆", fontSize = 24.sp); Spacer(Modifier.width(12.dp))
-                        Column { Text("Твоя команда — твои цвета", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground); Text("Выбери клубную тему в настройках", fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = .6f)) }
-                    }
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.tbrowser_brand),
+                    contentDescription = "Фирменный логотип Антона",
+                    modifier = Modifier.fillMaxWidth().aspectRatio(300f / 71f).clip(RoundedCornerShape(16.dp)),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun ClubBanner(theme: BrowserTheme) {
+    Surface(shape = RoundedCornerShape(22.dp), color = theme.primary, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.background(Brush.horizontalGradient(listOf(theme.gradientStart, theme.gradientEnd))).padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("ТВОЯ КЛУБНАЯ ТЕМА", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = theme.onPrimary.copy(alpha = .78f))
+                Spacer(Modifier.height(4.dp))
+                Text(theme.name, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, color = theme.onPrimary)
+                Text(theme.description, fontSize = 12.sp, color = theme.onPrimary.copy(alpha = .88f))
+            }
+            Spacer(Modifier.width(12.dp))
+            ClubBadge(theme, 62)
+        }
+    }
+}
+
+@Composable
+private fun ClubBadge(theme: BrowserTheme, size: Int) {
+    val shape = RoundedCornerShape((size / 3).dp)
+    Box(
+        modifier = Modifier.size(size.dp)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(theme.gradientEnd, theme.gradientStart)))
+            .border(2.dp, Color.White.copy(alpha = .85f), shape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(theme.clubMark ?: "T", color = Color.White, fontSize = if ((theme.clubMark?.length ?: 1) > 1) 15.sp else 24.sp, fontWeight = FontWeight.Black)
     }
 }
 
@@ -714,12 +752,19 @@ private fun SettingsSection(title: String, subtitle: String, content: @Composabl
 
 @Composable
 private fun ThemeChoice(option: BrowserTheme, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(10.dp)) {
-        Row(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(listOf(option.gradientStart, option.gradientEnd))), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            if (selected) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.padding(end = 8.dp))
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(9.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(11.dp))
+                .background(Brush.horizontalGradient(listOf(option.gradientStart, option.gradientEnd))).padding(horizontal = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ClubBadge(option, 30)
+            Spacer(Modifier.width(7.dp))
+            Text(option.name, modifier = Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (selected) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(17.dp))
         }
-        Spacer(Modifier.height(7.dp)); Text(option.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(option.description, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f))
+        Spacer(Modifier.height(7.dp))
+        Text(option.description, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
     }
 }
 

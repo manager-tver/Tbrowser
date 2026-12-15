@@ -6,9 +6,10 @@ TBrowser is a native Android browser prototype built with Kotlin, Jetpack Compos
 
 - Android WebView browser with address/search bar, back/forward/reload controls, progress indicator, and a one-tap bookmark star.
 - Homepage with large two-column favorite-site cards, searchable bookmark management, folders, add/edit/delete/move actions, and sample football/news bookmarks on first launch.
-- Search engine choices: Dzen (default), Yandex, Google, Bing, DuckDuckGo, and Brave.
-- Club themes: Zenit, CSKA, Real Madrid, Spartak, Barcelona, Manchester City, Liverpool, Dynamo, and Lokomotiv, plus light/dark and color themes.
-- Custom homepage name, image logo, and background image.
+- Search engine choices: Dzen (default), Yandex, and Google.
+- Branded football themes with club names, distinctive badge initials, vivid club color combinations, and club-specific home banners: Zenit, CSKA, Real Madrid, Spartak, Barcelona, Manchester City, Liverpool, Dynamo, and Lokomotiv.
+- Custom homepage name, logo, and background image, plus the owner's supplied brand image fixed at the bottom of the start page.
+- Starter shortcuts include MAX, WhatsApp Web, and Football on Kulichki. Existing installations migrate away the old Telegram and Real Madrid starter shortcuts while retaining other bookmarks.
 - Room persistence for bookmarks/folders and DataStore persistence for appearance/search settings.
 - Launcher icon built around the letter T.
 

@@ -30,29 +30,7 @@ object SearchEngines {
         letter = "G",
         colorHex = "#4285F4"
     )
-    val Bing = SearchEngine(
-        id = "bing",
-        name = "Bing",
-        urlTemplate = "https://www.bing.com/search?q=%s",
-        letter = "B",
-        colorHex = "#00809D"
-    )
-    val DuckDuckGo = SearchEngine(
-        id = "duckduckgo",
-        name = "DuckDuckGo",
-        urlTemplate = "https://duckduckgo.com/?q=%s",
-        letter = "D",
-        colorHex = "#DE5833"
-    )
-    val Brave = SearchEngine(
-        id = "brave",
-        name = "Brave",
-        urlTemplate = "https://search.brave.com/search?q=%s",
-        letter = "B",
-        colorHex = "#FB542B"
-    )
-
-    val all = listOf(Zen, Yandex, Google, Bing, DuckDuckGo, Brave)
+    val all = listOf(Zen, Yandex, Google)
 
     fun getById(id: String): SearchEngine = all.find { it.id == id } ?: Zen
 
