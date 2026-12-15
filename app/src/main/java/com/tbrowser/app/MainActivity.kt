@@ -226,7 +226,8 @@ private fun BrowserRoot(
 
     fun openAddress(input: String) {
         val destination = resolveInput(input, engine) ?: return
-        tabsState.openNewTab(destination)
+        val alreadyOpen = tabsState.items.firstOrNull { it.url == destination || it.address == destination }
+        if (alreadyOpen != null) tabsState.select(alreadyOpen.id) else tabsState.openNewTab(destination)
         tab = MainTab.HOME
     }
 
@@ -236,10 +237,40 @@ private fun BrowserRoot(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
             if (!tabsState.visible) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    NavigationBarItem(selected = tab == MainTab.HOME, onClick = { tab = MainTab.HOME }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
-                    NavigationBarItem(selected = tab == MainTab.BOOKMARKS, onClick = { tab = MainTab.BOOKMARKS }, icon = { Icon(Icons.Default.Bookmark, null) }, label = { Text("Закладки") })
-                    NavigationBarItem(selected = tab == MainTab.SETTINGS, onClick = { tab = MainTab.SETTINGS }, icon = { Icon(Icons.Default.Tune, null) }, label = { Text("Настроить") })
+                Column {
+                    val activeTab = tabsState.active
+                    if (activeTab != null) {
+                        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { tabsState.visible = true }
+                                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Tab, null, tint = theme.primary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        activeTab.title.ifBlank { activeTab.url.ifBlank { "Новая вкладка" } },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        if (tabsState.items.size == 1) "Вернуться к вкладке" else "Открыто вкладок: ${tabsState.items.size}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f)
+                                    )
+                                }
+                                TextButton(onClick = { showTabs = true }) { Text("Все") }
+                            }
+                        }
+                    }
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        NavigationBarItem(selected = tab == MainTab.HOME, onClick = { tab = MainTab.HOME }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
+                        NavigationBarItem(selected = tab == MainTab.BOOKMARKS, onClick = { tab = MainTab.BOOKMARKS }, icon = { Icon(Icons.Default.Bookmark, null) }, label = { Text("Закладки") })
+                        NavigationBarItem(selected = tab == MainTab.SETTINGS, onClick = { tab = MainTab.SETTINGS }, icon = { Icon(Icons.Default.Tune, null) }, label = { Text("Настроить") })
+                    }
                 }
             }
         }
@@ -723,7 +754,8 @@ private class TabsState {
             view.stopLoading()
             view.webViewClient = WebViewClient()
             view.webChromeClient = null
-            view.destroy()
+            // Destroy after the current frame so Compose can detach the view first.
+            view.post { runCatching { view.destroy() } }
         }
         if (activeId == id) {
             activeId = items.getOrNull(index)?.id ?: items.getOrNull(index - 1)?.id
@@ -876,14 +908,11 @@ private fun BrowserPage(
         keyboardController?.hide()
         focusManager.clearFocus()
     }
-    var pageWebView by remember(tab.id) { mutableStateOf(webViews[tab.id]) }
-    val latestWebView = rememberUpdatedState(pageWebView)
-
     fun retryPage() {
         tab.error = null
         tab.progress = 0f
         tab.finished = false
-        pageWebView?.reload()
+        webViews[tab.id]?.reload()
     }
 
     DisposableEffect(context, tab.id) {
@@ -892,7 +921,7 @@ private fun BrowserPage(
             override fun onAvailable(network: Network) {
                 // A VPN may become the default network after the first request failed.
                 // Retry that page once the system reports the new route.
-                latestWebView.value?.post {
+                webViews[tab.id]?.post {
                     if (tab.error != null && tab.url.isNotBlank()) {
                         retryPage()
                     }
@@ -957,13 +986,9 @@ private fun BrowserPage(
                                 // A WebView kept alive for a background tab still belongs to
                                 // the old AndroidView holder, so detach it before re-use.
                                 (cached.parent as? android.view.ViewGroup)?.removeView(cached)
-                                pageWebView = cached
                                 cached
                             } else {
-                                createTabWebView(ctx, tab).also { created ->
-                                    webViews[tab.id] = created
-                                    pageWebView = created
-                                }
+                                createTabWebView(ctx, tab).also { created -> webViews[tab.id] = created }
                             }
                         },
                         update = { view ->
@@ -996,7 +1021,7 @@ private fun BrowserPage(
                         }
                         TextButton(
                             onClick = {
-                                val target = pageWebView?.url?.takeIf { it.startsWith("http") } ?: tab.url
+                                val target = webViews[tab.id]?.url?.takeIf { it.startsWith("http") } ?: tab.url
                                 runCatching {
                                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(target)))
                                 }
