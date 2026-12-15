@@ -1,32 +1,44 @@
-# TBrowser
+# TBrowser — мобильный браузер для Android
 
-TBrowser is a native Android browser prototype built with Kotlin, Jetpack Compose, Android WebView, Room, and Preferences DataStore. It is designed around personal, football-inspired styling and easy on-device bookmark management.
+TBrowser — браузер на Android с избранными сайтами в виде крупных карточек, папками и футбольными темами. Можно выбрать цвета любимого клуба, изменить имя браузера, установить свой логотип и фон.
 
-## Included
+## Скачать и установить
 
-- Android WebView browser with address/search bar, back/forward/reload controls, progress indicator, and a one-tap bookmark star.
-- Homepage with large two-column favorite-site cards, searchable bookmark management, folders, add/edit/delete/move actions, and sample football/news bookmarks on first launch.
-- Search engine choices: Dzen (default), Yandex, and Google.
-- Branded football themes with club names, distinctive badge initials, vivid club color combinations, and club-specific home banners: Zenit, CSKA, Real Madrid, Spartak, Barcelona, Manchester City, Liverpool, Dynamo, and Lokomotiv.
-- Custom homepage name, logo, and background image, plus the owner's supplied brand image fixed at the bottom of the start page.
-- Starter shortcuts include MAX, WhatsApp Web, and Football on Kulichki. Existing installations migrate away the old Telegram and Real Madrid starter shortcuts while retaining other bookmarks.
-- Room persistence for bookmarks/folders and DataStore persistence for appearance/search settings.
-- Launcher icon built around the letter T.
+**[Скачать TBrowser 1.2.0 для Android (APK)](https://github.com/manager-tver/Tbrowser/releases/download/tbrowser-build-14/app-debug.apk)** · [Все версии в GitHub Releases](https://github.com/manager-tver/Tbrowser/releases)
 
-## Build and run
+1. Открой ссылку на APK на телефоне и дождись окончания загрузки.
+2. Нажми на файл в уведомлении или найди его в папке «Загрузки».
+3. Если Android попросит разрешение, разреши установку приложений для браузера или файлового менеджера, из которого запускаешь APK.
+4. Подтверди установку и открой TBrowser.
 
-Open this folder in Android Studio (Android Gradle Plugin 8.5.2, Kotlin 2.0.20), allow Gradle sync, then run the `app` configuration on an Android 8.0+ device or emulator. The project uses `compileSdk 34` and `minSdk 26`. A JDK 17 and Android SDK Platform 34 are required.
+Это устанавливаемая тестовая сборка, подписанная для прямой установки, а не версия из Google Play. Минимальная версия Android — 8.0.
 
-This repository includes the Gradle Wrapper. On a machine with JDK 17 and Android SDK Platform 34 installed, build with:
+## Возможности
+
+- Встроенный браузер на Android WebView: адресная строка, переход назад и вперёд, обновление страницы и масштабирование жестом двумя пальцами.
+- Кнопка-звёздочка для добавления текущего сайта в закладки.
+- Главная страница с крупными карточками избранного, поиском и папками. Закладки можно добавлять, изменять, перемещать и удалять.
+- Поисковики: Дзен (по умолчанию), Яндекс и Google.
+- Футбольные темы с названием клуба, эмблемой-буквой и собственным сочетанием цветов: Зенит, ЦСКА, Реал Мадрид, Спартак, Барселона, Манчестер Сити, Ливерпуль, Динамо и Локомотив. Также есть тёмная, светлая и цветные темы.
+- Настройка имени браузера, логотипа и фонового изображения.
+- Фирменный баннер «Антон · TohaVPN» внизу главной страницы.
+
+### Стартовые закладки
+
+В избранное добавлены MAX, WhatsApp Web и сайт [«Футбол на Куличках»](https://football.kulichki.net/), а также популярные сайты. WhatsApp открывается в браузере как WhatsApp Web и может попросить войти по QR-коду.
+
+При обновлении стартовые ярлыки Telegram и Реал Мадрид удаляются; остальные сохранённые закладки остаются на месте.
+
+## Хранение данных
+
+Закладки, папки и настройки оформления сохраняются на устройстве. Для открытия сайтов браузеру нужен доступ в интернет. При посещении сайта действуют его собственные правила и политика конфиденциальности.
+
+## Сборка проекта
+
+Для сборки нужны Android Studio, JDK 17 и Android SDK Platform 34. Открой проект в Android Studio или собери APK командой:
 
 ```sh
 ./gradlew assembleDebug
 ```
 
-The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`. A GitHub Actions workflow also builds and tests the APK automatically on pushes to the TBrowser working branch and uploads it as a downloadable workflow artifact named `TBrowser-debug-APK`. When manually run from GitHub Actions, it can also publish the APK as a GitHub prerelease so it can be downloaded directly from the repository's Releases page.
-
-## Notes
-
-- The Android WebView is used as the rendering engine; this is a starter browser implementation, not a Chromium fork.
-- Dzen search availability/URL behavior can change independently of the app. Search provider URLs are centralized in `SearchEngine.kt`.
-- For a production release, configure a signing key, review privacy/data handling, and test sites that rely on downloads, camera/microphone permissions, or popup windows.
+Готовый файл появится здесь: `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions собирает APK и запускает модульные тесты при обновлении проекта.
