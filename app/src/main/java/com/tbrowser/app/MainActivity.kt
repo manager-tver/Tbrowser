@@ -212,6 +212,7 @@ private fun BrowserRoot(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0.dp),
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
             if (pageUrl == null) {
@@ -342,7 +343,7 @@ private fun HomeScreen(
     }
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         if (backgroundUri != null) {
-            AsyncImage(model = backgroundUri, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.16f)
+            AsyncImage(model = backgroundUri, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.30f)
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -580,7 +581,7 @@ private fun BrowserPage(
                 }
             }
         )
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
             IconButton(onClick = onForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Вперёд") }
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Обновить") }
