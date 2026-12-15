@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -604,14 +605,13 @@ private fun BrowserPage(
                     settings.setSupportZoom(true)
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
-                    settings.javaScriptCanOpenWindowsAutomatically = false
-                    settings.setSupportMultipleWindows(false)
+                    // Keep WebView's genuine User-Agent. Partially impersonating Chrome can
+                    // break anti-bot checks because the underlying browser is still WebView.
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.setSupportMultipleWindows(false) // Route window.open into this tab.
                     settings.safeBrowsingEnabled = true
-                    // Drop the Android WebView marker so sites that reject embedded browsers
-                    // (including some login and anti-bot pages) can serve their mobile version.
-                    settings.userAgentString = settings.userAgentString
-                        .replace("; wv", "")
-                        .replace("Version/4.0 ", "")
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             loadError = null
@@ -626,6 +626,24 @@ private fun BrowserPage(
                             url?.let(onAddressChange)
                             onTitle(view?.title.orEmpty())
                             onProgress(1f)
+
+                            // Some sites finish the request but leave an empty WebView after
+                            // a failed CAPTCHA/redirect. Detect a genuinely empty document so
+                            // the user gets feedback instead of a silent white screen.
+                            val finishedUrl = url
+                            view?.let { page ->
+                                page.postDelayed({
+                                    if (finishedUrl != null && page.url == finishedUrl && pageFinished && loadError == null) {
+                                        page.evaluateJavascript(
+                                            "(function(){var b=document.body;return !b||(!b.innerText.trim()&&b.children.length===0&&b.scrollHeight<=1)})()"
+                                        ) { result ->
+                                            if (result == "true" && page.url == finishedUrl && loadError == null) {
+                                                loadError = "Сайт загрузился, но оставил пустую страницу. Возможно, встроенный браузер не поддержал переход после CAPTCHA."
+                                            }
+                                        }
+                                    }
+                                }, 2_000)
+                            }
                         }
 
                         override fun onReceivedError(
@@ -705,6 +723,15 @@ private fun BrowserPage(
                             Spacer(Modifier.width(8.dp))
                             Text("Повторить")
                         }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = {
+                            val target = pageWebView?.url?.takeIf { it.startsWith("http") } ?: url
+                            runCatching {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(target)))
+                            }
+                        }) {
+                            Text("Открыть в другом браузере")
+                        }
                     }
                 }
             }
@@ -735,6 +762,8 @@ private fun friendlyWebError(error: String): String {
             "Сайт не ответил вовремя. Проверь подключение и настройки VPN, затем нажми «Повторить»."
         "err_connection_refused" in normalized ->
             "Сайт отклонил соединение. Проверь адрес и попробуй открыть его позже."
+        "пустую страницу" in normalized ->
+            "Сайт не показал содержимое после загрузки. CAPTCHA или перенаправление может не поддерживаться во встроенном браузере. Попробуй открыть страницу во внешнем браузере."
         "сертификат" in normalized || "ssl" in normalized || "cert" in normalized ->
             "Не удалось безопасно проверить сертификат сайта. Проверь дату на телефоне и настройки VPN."
         else -> "Проверь интернет и VPN. Некоторые сайты ограничивают доступ через VPN."
