@@ -542,8 +542,27 @@ private fun BrowserPage(
     val context = LocalContext.current
     var loadError by remember(url) { mutableStateOf<String?>(null) }
     var pageWebView by remember { mutableStateOf<WebView?>(null) }
+    var loadAttempt by remember(url) { mutableIntStateOf(0) }
+    var pageFinished by remember(url) { mutableStateOf(false) }
     val latestWebView = rememberUpdatedState(pageWebView)
     val latestLoadError = rememberUpdatedState(loadError)
+
+    fun retryPage() {
+        loadError = null
+        pageFinished = false
+        loadAttempt++
+        onProgress(0f)
+        onRefresh()
+    }
+
+    LaunchedEffect(url, loadAttempt) {
+        kotlinx.coroutines.delay(25_000)
+        if (!pageFinished && loadError == null) {
+            loadError = "Загрузка не завершилась за 25 секунд (тайм-аут)"
+            onProgress(1f)
+        }
+    }
+
     DisposableEffect(context) {
         val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -551,7 +570,13 @@ private fun BrowserPage(
                 // A VPN may become the default network after the first request failed.
                 // Retry that page once the system reports the new route.
                 latestWebView.value?.post {
-                    if (latestLoadError.value != null) latestWebView.value?.reload()
+                    if (latestLoadError.value != null) {
+                        loadError = null
+                        pageFinished = false
+                        loadAttempt++
+                        onProgress(0f)
+                        latestWebView.value?.reload()
+                    }
                 }
             }
         }
@@ -565,7 +590,7 @@ private fun BrowserPage(
                 BasicTextField(value = address, onValueChange = onAddressChange, singleLine = true, modifier = Modifier.weight(1f).padding(vertical = 12.dp), textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { onGo() }))
                 IconButton(onClick = onSave, modifier = Modifier.size(36.dp)) { Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "Добавить в закладки", tint = theme.primary) }
             }
-            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Обновить") }
+            IconButton(onClick = { retryPage() }) { Icon(Icons.Default.Refresh, "Обновить") }
         }
         if (progress in 0.01f..0.99f) androidx.compose.material3.LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth(), color = theme.primary)
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -590,11 +615,14 @@ private fun BrowserPage(
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             loadError = null
+                            pageFinished = false
                             onProgress(0f)
                             url?.let(onAddressChange)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
+                            pageFinished = true
+                            if (loadError?.contains("тайм-аут", ignoreCase = true) == true) loadError = null
                             url?.let(onAddressChange)
                             onTitle(view?.title.orEmpty())
                             onProgress(1f)
@@ -606,7 +634,11 @@ private fun BrowserPage(
                             error: android.webkit.WebResourceError?
                         ) {
                             if (request?.isForMainFrame == true) {
-                                loadError = error?.description?.toString() ?: "Ошибка загрузки"
+                                val description = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                                    ?: "Неизвестная ошибка WebView"
+                                val code = error?.errorCode?.let { " (код $it)" }.orEmpty()
+                                loadError = "$description$code"
+                                onProgress(1f)
                             }
                         }
 
@@ -615,8 +647,11 @@ private fun BrowserPage(
                             request: android.webkit.WebResourceRequest?,
                             errorResponse: android.webkit.WebResourceResponse?
                         ) {
-                            if (request?.isForMainFrame == true && errorResponse?.statusCode == 407) {
-                                loadError = "VPN/прокси требует авторизацию (HTTP 407)"
+                            val status = errorResponse?.statusCode
+                            if (request?.isForMainFrame == true && status != null && status >= 400) {
+                                val reason = errorResponse?.reasonPhrase.orEmpty()
+                                loadError = "Сайт ответил ошибкой HTTP $status${if (reason.isBlank()) "" else ": $reason"}"
+                                onProgress(1f)
                             }
                         }
 
@@ -665,7 +700,7 @@ private fun BrowserPage(
                         Spacer(Modifier.height(6.dp))
                         Text(loadError.orEmpty(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = { loadError = null; onProgress(0f); pageWebView?.reload() }) {
+                        Button(onClick = { retryPage() }) {
                             Icon(Icons.Default.Refresh, null)
                             Spacer(Modifier.width(8.dp))
                             Text("Повторить")
@@ -692,8 +727,14 @@ private fun friendlyWebError(error: String): String {
             "Не удалось найти адрес сайта. Проверь подключение VPN и его DNS."
         "err_internet_disconnected" in normalized || "err_network_changed" in normalized ->
             "Соединение прервалось. Проверь VPN и нажми «Повторить»."
-        "err_connection_timed_out" in normalized || "err_connection_refused" in normalized ->
-            "Сайт не ответил. Он может блокировать VPN-соединение — попробуй ещё раз."
+        "http 401" in normalized -> "Сайт требует входа в аккаунт."
+        "http 403" in normalized -> "Сайт запретил доступ с текущего подключения или VPN."
+        "http 404" in normalized -> "Такой страницы на сайте нет. Проверь адрес."
+        "http 5" in normalized -> "На стороне сайта произошла ошибка. Попробуй позже."
+        "тайм-аут" in normalized || "timed out" in normalized || "err_connection_timed_out" in normalized ->
+            "Сайт не ответил вовремя. Проверь подключение и настройки VPN, затем нажми «Повторить»."
+        "err_connection_refused" in normalized ->
+            "Сайт отклонил соединение. Проверь адрес и попробуй открыть его позже."
         "сертификат" in normalized || "ssl" in normalized || "cert" in normalized ->
             "Не удалось безопасно проверить сертификат сайта. Проверь дату на телефоне и настройки VPN."
         else -> "Проверь интернет и VPN. Некоторые сайты ограничивают доступ через VPN."
