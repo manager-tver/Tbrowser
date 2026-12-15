@@ -1,0 +1,806 @@
+package com.tbrowser.app
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.core.view.WindowCompat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Divider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.tbrowser.app.data.Bookmark
+import com.tbrowser.app.data.BrowserTheme
+import com.tbrowser.app.data.Folder
+import com.tbrowser.app.data.SearchEngine
+import com.tbrowser.app.data.SearchEngines
+import com.tbrowser.app.data.Themes
+import com.tbrowser.app.ui.theme.TBrowserTheme
+import com.tbrowser.app.ui.viewmodels.BookmarkViewModel
+import kotlinx.coroutines.launch
+import java.net.URLEncoder
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContent {
+            val app = application as TBrowserApp
+            val appScope = rememberCoroutineScope()
+            val factory = remember { object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    BookmarkViewModel(app.repository) as T
+            } }
+            val bookmarksVm: BookmarkViewModel = viewModel(factory = factory)
+            val themeId by app.preferences.themeId.collectAsState(initial = "zenit")
+            val engineId by app.preferences.searchEngineId.collectAsState(initial = "zen")
+            val bgUri by app.preferences.customBackgroundUri.collectAsState(initial = null)
+            val logoUri by app.preferences.customLogoUri.collectAsState(initial = null)
+            val customName by app.preferences.customAppName.collectAsState(initial = "TBrowser")
+            val theme = Themes.getById(themeId)
+            TBrowserTheme(theme) {
+                BrowserRoot(
+                    vm = bookmarksVm,
+                    theme = theme,
+                    engine = SearchEngines.getById(engineId),
+                    backgroundUri = bgUri,
+                    logoUri = logoUri,
+                    appName = customName,
+                    onThemeChange = { id -> appScope.launch { app.preferences.setThemeId(id) } },
+                    onEngineChange = { id -> appScope.launch { app.preferences.setSearchEngineId(id) } },
+                    onBackgroundChange = { uri -> appScope.launch { app.preferences.setCustomBackgroundUri(uri) } },
+                    onLogoChange = { uri -> appScope.launch { app.preferences.setCustomLogoUri(uri) } },
+                    onNameChange = { name -> appScope.launch { app.preferences.setCustomAppName(name) } }
+                )
+            }
+        }
+    }
+}
+
+private enum class MainTab { HOME, BOOKMARKS, SETTINGS }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowserRoot(
+    vm: BookmarkViewModel,
+    theme: BrowserTheme,
+    engine: SearchEngine,
+    backgroundUri: String?,
+    logoUri: String?,
+    appName: String,
+    onThemeChange: (String) -> Unit,
+    onEngineChange: (String) -> Unit,
+    onBackgroundChange: (String?) -> Unit,
+    onLogoChange: (String?) -> Unit,
+    onNameChange: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val bookmarks by vm.bookmarks.collectAsState()
+    val folders by vm.folders.collectAsState()
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    var tab by remember { mutableStateOf(MainTab.HOME) }
+    var pageUrl by remember { mutableStateOf<String?>(null) }
+    var currentTitle by remember { mutableStateOf("") }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var address by remember { mutableStateOf("") }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var addingBookmark by remember { mutableStateOf(false) }
+    var editingBookmark by remember { mutableStateOf<Bookmark?>(null) }
+    var creatingFolder by remember { mutableStateOf(false) }
+    var selectedFolder by remember { mutableStateOf<Long?>(-1L) }
+
+    BackHandler(enabled = pageUrl != null) {
+        val wv = webView
+        if (wv?.canGoBack() == true) wv.goBack() else {
+            pageUrl = null
+            address = ""
+        }
+    }
+
+    val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let {
+            runCatching { context.contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            onBackgroundChange(it.toString())
+        }
+    }
+    val pickLogo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let {
+            runCatching { context.contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            onLogoChange(it.toString())
+        }
+    }
+
+    fun openAddress(input: String) {
+        val q = input.trim()
+        if (q.isBlank()) return
+        val destination = if (SearchEngines.isUrl(q)) SearchEngines.normalizeUrl(q)
+            else engine.urlTemplate.format(URLEncoder.encode(q, "UTF-8"))
+        pageUrl = destination
+        address = destination
+        tab = MainTab.HOME
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0.dp),
+        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = {
+            if (pageUrl == null) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(selected = tab == MainTab.HOME, onClick = { tab = MainTab.HOME }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Главная") })
+                    NavigationBarItem(selected = tab == MainTab.BOOKMARKS, onClick = { tab = MainTab.BOOKMARKS }, icon = { Icon(Icons.Default.Bookmark, null) }, label = { Text("Закладки") })
+                    NavigationBarItem(selected = tab == MainTab.SETTINGS, onClick = { tab = MainTab.SETTINGS }, icon = { Icon(Icons.Default.Tune, null) }, label = { Text("Настроить") })
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (pageUrl != null) {
+                BrowserPage(
+                    url = pageUrl!!,
+                    address = address,
+                    title = currentTitle,
+                    progress = progress,
+                    saved = bookmarks.any { it.url == pageUrl || it.url == address },
+                    onAddressChange = { address = it },
+                    onGo = { openAddress(address) },
+                    onBack = { if (webView?.canGoBack() == true) webView?.goBack() else { pageUrl = null; address = "" } },
+                    onForward = { webView?.goForward() },
+                    onRefresh = { webView?.reload() },
+                    onSave = {
+                        val target = webView?.url ?: pageUrl!!
+                        val found = bookmarks.firstOrNull { it.url == target }
+                        if (found != null) {
+                            vm.deleteBookmark(found)
+                            scope.launch { snack.showSnackbar("Удалено из закладок") }
+                        } else {
+                            vm.addBookmark(webView?.title?.takeIf { it.isNotBlank() } ?: currentTitle.ifBlank { target }, target)
+                            scope.launch { snack.showSnackbar("Добавлено в закладки ⭐") }
+                        }
+                    },
+                    onWebView = { webView = it },
+                    onProgress = { progress = it },
+                    onTitle = { currentTitle = it },
+                    theme = theme
+                )
+            } else when (tab) {
+                MainTab.HOME -> HomeScreen(
+                    appName = appName,
+                    theme = theme,
+                    engine = engine,
+                    backgroundUri = backgroundUri,
+                    logoUri = logoUri,
+                    bookmarks = bookmarks,
+                    folders = folders,
+                    selectedFolder = selectedFolder,
+                    onSelectFolder = { selectedFolder = it },
+                    onOpen = { openAddress(it) },
+                    onSearch = { openAddress(it) },
+                    onAdd = { addingBookmark = true },
+                    onAllBookmarks = { tab = MainTab.BOOKMARKS }
+                )
+                MainTab.BOOKMARKS -> BookmarksScreen(
+                    bookmarks = bookmarks,
+                    folders = folders,
+                    theme = theme,
+                    onOpen = { openAddress(it) },
+                    onAddBookmark = { addingBookmark = true },
+                    onCreateFolder = { creatingFolder = true },
+                    onEdit = { editingBookmark = it },
+                    onDelete = { vm.deleteBookmark(it) },
+                    onMove = { id, folder -> vm.moveBookmark(id, folder) }
+                )
+                MainTab.SETTINGS -> SettingsScreen(
+                    theme = theme,
+                    engine = engine,
+                    appName = appName,
+                    backgroundUri = backgroundUri,
+                    logoUri = logoUri,
+                    onThemeChange = onThemeChange,
+                    onEngineChange = onEngineChange,
+                    onNameChange = onNameChange,
+                    onChooseBackground = { pickBackground.launch(arrayOf("image/*")) },
+                    onClearBackground = { onBackgroundChange(null) },
+                    onChooseLogo = { pickLogo.launch(arrayOf("image/*")) },
+                    onClearLogo = { onLogoChange(null) }
+                )
+            }
+        }
+    }
+
+    if (addingBookmark) {
+        BookmarkDialog(
+            folders = folders,
+            onDismiss = { addingBookmark = false },
+            onSave = { title, url, folder -> vm.addBookmark(title, url, folder); addingBookmark = false }
+        )
+    }
+    if (editingBookmark != null) {
+        val b = editingBookmark!!
+        BookmarkDialog(
+            initialTitle = b.title,
+            initialUrl = b.url,
+            initialFolderId = b.folderId,
+            folders = folders,
+            onDismiss = { editingBookmark = null },
+            onSave = { title, url, folder -> vm.updateBookmark(b.copy(title = title, url = url, folderId = folder)); editingBookmark = null }
+        )
+    }
+    if (creatingFolder) {
+        FolderDialog(onDismiss = { creatingFolder = false }, onSave = { vm.createFolder(it); creatingFolder = false })
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    appName: String,
+    theme: BrowserTheme,
+    engine: SearchEngine,
+    backgroundUri: String?,
+    logoUri: String?,
+    bookmarks: List<Bookmark>,
+    folders: List<Folder>,
+    selectedFolder: Long?,
+    onSelectFolder: (Long?) -> Unit,
+    onOpen: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    onAdd: () -> Unit,
+    onAllBookmarks: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val shown = remember(bookmarks, selectedFolder) {
+        bookmarks.filter { when (selectedFolder) { -1L -> true; null -> it.folderId == null; else -> it.folderId == selectedFolder } }
+    }
+    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        if (backgroundUri != null) {
+            AsyncImage(model = backgroundUri, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = 0.30f)
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (logoUri != null) AsyncImage(model = logoUri, contentDescription = "Логотип", modifier = Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop) else TLogo(theme, 54)
+                        Column {
+                            Text(appName, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground)
+                            Text("Твой футбол. Твой интернет.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = .6f))
+                        }
+                    }
+                    Surface(shape = CircleShape, color = theme.primary.copy(alpha = .1f)) {
+                        Text("⚽", modifier = Modifier.padding(12.dp), fontSize = 20.sp)
+                    }
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Search, null, tint = theme.primary)
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        modifier = Modifier.weight(1f).padding(vertical = 15.dp),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
+                        decorationBox = { inner -> Box { if (query.isEmpty()) Text("Искать в ${engine.name} или ввести адрес", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), fontSize = 14.sp); inner() } }
+                    )
+                    if (query.isNotEmpty()) IconButton(onClick = { onSearch(query) }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Найти", tint = theme.primary) }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        Text("Избранное", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                        Text("Все любимые сайты под рукой", fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = .55f))
+                    }
+                    IconButton(onClick = onAdd) { Icon(Icons.Default.Add, "Добавить закладку", tint = theme.primary) }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FolderPill("Все", selectedFolder == -1L, theme, { onSelectFolder(-1L) }, showAll = true)
+                    FolderPill("Без папки", selectedFolder == null, theme, { onSelectFolder(null) })
+                    folders.forEach { folder -> FolderPill(folder.name, selectedFolder == folder.id, theme, { onSelectFolder(folder.id) }) }
+                }
+            }
+            if (shown.isEmpty()) {
+                item {
+                    EmptyState(theme, if (selectedFolder == null) "Пока нет избранных сайтов" else "В этой папке пока пусто", "Нажми + чтобы добавить свой первый сайт", onAdd)
+                }
+            } else {
+                val rows = shown.chunked(2)
+                items(rows) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { bookmark ->
+                            BookmarkCard(bookmark, theme, Modifier.weight(1f), onClick = { onOpen(bookmark.url) })
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            item {
+                OutlinedButton(onClick = onAllBookmarks, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Icons.Default.Bookmark, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Управлять закладками")
+                }
+            }
+            item { ClubBanner(theme) }
+            item {
+                Image(
+                    painter = painterResource(id = R.drawable.anton_brand_badge),
+                    contentDescription = "Фирменный логотип Антона",
+                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 110f).clip(RoundedCornerShape(16.dp)),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClubBanner(theme: BrowserTheme) {
+    Surface(shape = RoundedCornerShape(22.dp), color = theme.primary, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.background(Brush.horizontalGradient(listOf(theme.gradientStart, theme.gradientEnd))).padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("ТВОЯ КЛУБНАЯ ТЕМА", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = theme.onPrimary.copy(alpha = .78f))
+                Spacer(Modifier.height(4.dp))
+                Text(theme.name, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, color = theme.onPrimary)
+                Text(theme.description, fontSize = 12.sp, color = theme.onPrimary.copy(alpha = .88f))
+            }
+            Spacer(Modifier.width(12.dp))
+            ClubBadge(theme, 62)
+        }
+    }
+}
+
+@Composable
+private fun ClubBadge(theme: BrowserTheme, size: Int) {
+    val shape = RoundedCornerShape((size / 3).dp)
+    Box(
+        modifier = Modifier.size(size.dp)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(theme.gradientEnd, theme.gradientStart)))
+            .border(2.dp, Color.White.copy(alpha = .85f), shape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(theme.clubMark ?: "T", color = Color.White, fontSize = if ((theme.clubMark?.length ?: 1) > 1) 15.sp else 24.sp, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+private fun FolderPill(name: String, selected: Boolean, theme: BrowserTheme, onClick: () -> Unit, showAll: Boolean = false) {
+    Surface(modifier = Modifier.clickable(onClick = onClick), shape = RoundedCornerShape(50), color = if (selected) theme.primary else MaterialTheme.colorScheme.surface, contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface) {
+        Row(Modifier.padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (!showAll) Icon(Icons.Default.Folder, null, modifier = Modifier.size(15.dp))
+            Text(name, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        }
+    }
+}
+
+@Composable
+private fun BookmarkCard(bookmark: Bookmark, theme: BrowserTheme, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val letter = remember(bookmark.title, bookmark.url) { (bookmark.title.firstOrNull() ?: bookmark.url.removePrefix("https://").firstOrNull() ?: '•').uppercaseChar().toString() }
+    Card(
+        modifier = modifier.height(116.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Surface(shape = RoundedCornerShape(13.dp), color = theme.primary.copy(alpha = .12f), modifier = Modifier.size(42.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Text(letter, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = theme.primary) }
+                }
+                Icon(Icons.Default.Star, null, modifier = Modifier.size(17.dp), tint = theme.accent)
+            }
+            Column {
+                Text(bookmark.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                Text(bookmark.url.removePrefix("https://").removePrefix("www.").trimEnd('/'), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .48f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(theme: BrowserTheme, title: String, subtitle: String, onAdd: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(shape = CircleShape, color = theme.primary.copy(alpha = .1f), modifier = Modifier.size(72.dp)) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.BookmarkBorder, null, tint = theme.primary, modifier = Modifier.size(32.dp)) } }
+        Spacer(Modifier.height(14.dp)); Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(4.dp)); Text(subtitle, color = MaterialTheme.colorScheme.onBackground.copy(alpha = .55f), fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp)); Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Добавить сайт") }
+    }
+}
+
+@Composable
+private fun TLogo(theme: BrowserTheme, size: Int) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 3).dp)).background(Brush.linearGradient(listOf(theme.gradientStart, theme.gradientEnd))), contentAlignment = Alignment.Center) {
+        Text("T", color = Color.White, fontSize = (size * .62).sp, fontWeight = FontWeight.Black, lineHeight = (size * .64).sp)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun BrowserPage(
+    url: String,
+    address: String,
+    title: String,
+    progress: Float,
+    saved: Boolean,
+    onAddressChange: (String) -> Unit,
+    onGo: () -> Unit,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onRefresh: () -> Unit,
+    onSave: () -> Unit,
+    onWebView: (WebView) -> Unit,
+    onProgress: (Float) -> Unit,
+    onTitle: (String) -> Unit,
+    theme: BrowserTheme
+) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(value = address, onValueChange = onAddressChange, singleLine = true, modifier = Modifier.weight(1f).padding(vertical = 12.dp), textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { onGo() }))
+                IconButton(onClick = onSave, modifier = Modifier.size(36.dp)) { Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "Добавить в закладки", tint = theme.primary) }
+            }
+            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Обновить") }
+        }
+        if (progress in 0.01f..0.99f) androidx.compose.material3.LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth(), color = theme.primary)
+        AndroidView(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    settings.setSupportMultipleWindows(false)
+                    settings.safeBrowsingEnabled = true
+                    settings.userAgentString = settings.userAgentString
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { url?.let(onAddressChange) }
+                        override fun onPageFinished(view: WebView?, url: String?) { url?.let(onAddressChange); onTitle(view?.title.orEmpty()); onProgress(1f) }
+                    }
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) { onProgress(newProgress / 100f) }
+                        override fun onReceivedTitle(view: WebView?, title: String?) { title?.let(onTitle) }
+                    }
+                    onWebView(this)
+                    tag = url
+                    loadUrl(url)
+                }
+            },
+            update = { view ->
+                onWebView(view)
+                if (view.tag != url) {
+                    view.tag = url
+                    view.loadUrl(url)
+                }
+            }
+        )
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+            IconButton(onClick = onForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Вперёд") }
+            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Обновить") }
+            IconButton(onClick = onSave) { Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "В избранное", tint = theme.primary) }
+        }
+    }
+}
+
+@Composable
+private fun BookmarksScreen(
+    bookmarks: List<Bookmark>, folders: List<Folder>, theme: BrowserTheme,
+    onOpen: (String) -> Unit, onAddBookmark: () -> Unit, onCreateFolder: () -> Unit,
+    onEdit: (Bookmark) -> Unit, onDelete: (Bookmark) -> Unit, onMove: (Long, Long?) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var folderFilter by remember { mutableStateOf<Long?>(-1L) }
+    val filtered = remember(bookmarks, folderFilter, query) {
+        bookmarks.filter {
+            val matchesFolder = when (folderFilter) {
+                -1L -> true
+                null -> it.folderId == null
+                else -> it.folderId == folderFilter
+            }
+            matchesFolder && (query.isBlank() || it.title.contains(query, true) || it.url.contains(query, true))
+        }
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column { Text("Закладки", fontSize = 27.sp, fontWeight = FontWeight.Bold); Text("${bookmarks.size} сайтов • ${folders.size} папок", color = MaterialTheme.colorScheme.onBackground.copy(alpha = .55f), fontSize = 13.sp) }
+            IconButton(onClick = onCreateFolder) { Icon(Icons.Default.CreateNewFolder, "Создать папку", tint = theme.primary) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Search, null, tint = theme.primary); Spacer(Modifier.width(8.dp))
+            BasicTextField(query, { query = it }, modifier = Modifier.weight(1f).padding(vertical = 14.dp), singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface), decorationBox = { inner -> Box { if (query.isEmpty()) Text("Поиск по закладкам", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f)); inner() } })
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FolderPill("Все", folderFilter == -1L, theme, { folderFilter = -1L }, showAll = true)
+            FolderPill("Без папки", folderFilter == null, theme, { folderFilter = null })
+            folders.forEach { FolderPill(it.name, folderFilter == it.id, theme, { folderFilter = it.id }) }
+        }
+        if (filtered.isEmpty()) EmptyState(theme, "Ничего не найдено", "Попробуй изменить запрос или добавь сайт", onAddBookmark)
+        else LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.weight(1f)) {
+            items(filtered, key = { it.id }) { bookmark -> BookmarkRow(bookmark, folders, theme, onOpen, onEdit, onDelete, onMove) }
+        }
+        Button(onClick = onAddBookmark, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), shape = RoundedCornerShape(15.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить закладку") }
+    }
+}
+
+@Composable
+private fun BookmarkRow(bookmark: Bookmark, folders: List<Folder>, theme: BrowserTheme, onOpen: (String) -> Unit, onEdit: (Bookmark) -> Unit, onDelete: (Bookmark) -> Unit, onMove: (Long, Long?) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var chooseFolder by remember { mutableStateOf(false) }
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable { onOpen(bookmark.url) }.padding(start = 13.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = RoundedCornerShape(13.dp), color = theme.primary.copy(alpha = .12f), modifier = Modifier.size(44.dp)) { Box(contentAlignment = Alignment.Center) { Text(bookmark.title.firstOrNull()?.uppercaseChar()?.toString() ?: "•", fontWeight = FontWeight.Bold, color = theme.primary, fontSize = 18.sp) } }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(bookmark.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(bookmark.url.removePrefix("https://").removePrefix("www.").trimEnd('/'), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .52f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                folders.firstOrNull { it.id == bookmark.folderId }?.let { Text(it.name, fontSize = 10.sp, color = theme.primary, modifier = Modifier.padding(top = 2.dp)) }
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Действия") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Изменить") }, leadingIcon = { Icon(Icons.Default.Edit, null) }, onClick = { menu = false; onEdit(bookmark) })
+                    DropdownMenuItem(text = { Text("Переместить в папку") }, leadingIcon = { Icon(Icons.Default.Folder, null) }, onClick = { menu = false; chooseFolder = true })
+                    DropdownMenuItem(text = { Text("Без папки") }, onClick = { menu = false; onMove(bookmark.id, null) })
+                    DropdownMenuItem(text = { Text("Удалить") }, leadingIcon = { Icon(Icons.Default.Delete, null) }, onClick = { menu = false; onDelete(bookmark) })
+                }
+            }
+        }
+    }
+    if (chooseFolder) {
+        AlertDialog(
+            onDismissRequest = { chooseFolder = false },
+            title = { Text("Переместить закладку") },
+            text = {
+                Column {
+                    if (folders.isEmpty()) Text("Сначала создай папку в разделе закладок.")
+                    folders.forEach { folder ->
+                        TextButton(onClick = { onMove(bookmark.id, folder.id); chooseFolder = false }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Folder, null, tint = theme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(folder.name, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { chooseFolder = false }) { Text("Готово") } }
+        )
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    theme: BrowserTheme, engine: SearchEngine, appName: String, backgroundUri: String?, logoUri: String?,
+    onThemeChange: (String) -> Unit, onEngineChange: (String) -> Unit, onNameChange: (String) -> Unit,
+    onChooseBackground: () -> Unit, onClearBackground: () -> Unit,
+    onChooseLogo: () -> Unit, onClearLogo: () -> Unit
+) {
+    var name by remember(appName) { mutableStateOf(appName) }
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item {
+            Text("Настройки", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text("Сделай TBrowser своим", color = MaterialTheme.colorScheme.onBackground.copy(alpha = .58f))
+        }
+        item {
+            SettingsSection("Поисковая система", "Сейчас: ${engine.name}") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SearchEngines.all.forEach { item ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (engine.id == item.id) theme.primary.copy(alpha = .1f) else Color.Transparent).clickable { onEngineChange(item.id) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(shape = CircleShape, color = runCatching { Color(android.graphics.Color.parseColor(item.colorHex)) }.getOrDefault(theme.primary), modifier = Modifier.size(34.dp)) { Box(contentAlignment = Alignment.Center) { Text(item.letter, color = Color.White, fontWeight = FontWeight.Bold) } }
+                            Spacer(Modifier.width(12.dp)); Text(item.name, modifier = Modifier.weight(1f), fontWeight = if (engine.id == item.id) FontWeight.Bold else FontWeight.Normal)
+                            if (engine.id == item.id) Icon(Icons.Default.Check, null, tint = theme.primary)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsSection("Тема оформления", "Выбери цвета любимой команды") {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Themes.all.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                            row.forEach { option ->
+                                ThemeChoice(option, theme.id == option.id, Modifier.weight(1f)) { onThemeChange(option.id) }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsSection("Название браузера", "Личное имя на главном экране") {
+                OutlinedTextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название") }, trailingIcon = { TextButton(onClick = { onNameChange(name) }) { Text("Сохранить") } })
+            }
+        }
+        item {
+            SettingsSection("Логотип", "Покажи свой знак на главном экране") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = onChooseLogo, shape = RoundedCornerShape(14.dp)) { Text(if (logoUri == null) "Выбрать логотип" else "Изменить") }
+                    if (logoUri != null) OutlinedButton(onClick = onClearLogo, shape = RoundedCornerShape(14.dp)) { Text("Сбросить") }
+                    if (logoUri != null) AsyncImage(model = logoUri, contentDescription = "Логотип", modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                }
+            }
+        }
+        item {
+            SettingsSection("Фон", "Добавь своё изображение") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onChooseBackground, shape = RoundedCornerShape(14.dp)) { Text(if (backgroundUri == null) "Выбрать фото" else "Изменить фото") }
+                    if (backgroundUri != null) OutlinedButton(onClick = onClearBackground, shape = RoundedCornerShape(14.dp)) { Text("Убрать") }
+                }
+                if (backgroundUri != null) AsyncImage(model = backgroundUri, contentDescription = "Выбранный фон", modifier = Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(14.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            }
+        }
+        item {
+            Surface(shape = RoundedCornerShape(18.dp), color = theme.primary.copy(alpha = .09f), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { TLogo(theme, 40); Spacer(Modifier.width(12.dp)); Column { Text("TBrowser", fontWeight = FontWeight.Bold); Text("Твой браузер, твои правила", fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = .6f)) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column { Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground); Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = .55f)) }
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) { Column(Modifier.padding(13.dp), content = content) }
+    }
+}
+
+@Composable
+private fun ThemeChoice(option: BrowserTheme, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick).padding(9.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(11.dp))
+                .background(Brush.horizontalGradient(listOf(option.gradientStart, option.gradientEnd))).padding(horizontal = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ClubBadge(option, 30)
+            Spacer(Modifier.width(7.dp))
+            Text(option.name, modifier = Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (selected) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(17.dp))
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(option.description, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
+    }
+}
+
+@Composable
+private fun BookmarkDialog(initialTitle: String = "", initialUrl: String = "", initialFolderId: Long? = null, folders: List<Folder>, onDismiss: () -> Unit, onSave: (String, String, Long?) -> Unit) {
+    var title by remember { mutableStateOf(initialTitle) }
+    var url by remember { mutableStateOf(initialUrl) }
+    var folderId by remember { mutableStateOf(initialFolderId) }
+    var folderMenu by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initialUrl.isEmpty()) "Новая закладка" else "Изменить закладку") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Название") }, singleLine = true)
+                OutlinedTextField(url, { url = it }, label = { Text("Адрес сайта") }, singleLine = true, placeholder = { Text("https://example.com") })
+                Box {
+                    OutlinedButton(onClick = { folderMenu = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Folder, null); Spacer(Modifier.width(8.dp)); Text(folders.firstOrNull { it.id == folderId }?.name ?: "Без папки") }
+                    DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
+                        DropdownMenuItem(text = { Text("Без папки") }, onClick = { folderId = null; folderMenu = false })
+                        folders.forEach { folder -> DropdownMenuItem(text = { Text(folder.name) }, onClick = { folderId = folder.id; folderMenu = false }) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = url.isNotBlank(), onClick = { onSave(title.ifBlank { url }, url, folderId) }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+}
+
+@Composable
+private fun FolderDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новая папка") }, text = { OutlinedTextField(name, { name = it }, label = { Text("Название папки") }, singleLine = true) }, confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim()) }) { Text("Создать") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
