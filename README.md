@@ -1,1 +1,31 @@
-# Tbrowser
+# TBrowser
+
+TBrowser is a native Android browser prototype built with Kotlin, Jetpack Compose, Android WebView, Room, and Preferences DataStore. It is designed around personal, football-inspired styling and easy on-device bookmark management.
+
+## Included
+
+- Android WebView browser with address/search bar, back/forward/reload controls, progress indicator, and a one-tap bookmark star.
+- Homepage with large two-column favorite-site cards, searchable bookmark management, folders, add/edit/delete/move actions, and sample football/news bookmarks on first launch.
+- Search engine choices: Dzen (default), Yandex, Google, Bing, DuckDuckGo, and Brave.
+- Club themes: Zenit, CSKA, Real Madrid, Spartak, Barcelona, Manchester City, Liverpool, Dynamo, and Lokomotiv, plus light/dark and color themes.
+- Custom homepage name, image logo, and background image.
+- Room persistence for bookmarks/folders and DataStore persistence for appearance/search settings.
+- Launcher icon built around the letter T.
+
+## Build and run
+
+Open this folder in Android Studio (Android Gradle Plugin 8.5.2, Kotlin 2.0.20), allow Gradle sync, then run the `app` configuration on an Android 8.0+ device or emulator. The project uses `compileSdk 34` and `minSdk 26`. A JDK 17 and Android SDK Platform 34 are required.
+
+Or from a machine with Gradle 8.7 and the Android SDK installed:
+
+```sh
+gradle assembleDebug
+```
+
+The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Notes
+
+- The Android WebView is used as the rendering engine; this is a starter browser implementation, not a Chromium fork.
+- Dzen search availability/URL behavior can change independently of the app. Search provider URLs are centralized in `SearchEngine.kt`.
+- For a production release, configure a signing key, review privacy/data handling, and test sites that rely on downloads, camera/microphone permissions, or popup windows.
