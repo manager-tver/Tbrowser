@@ -82,6 +82,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -173,11 +174,11 @@ private fun BrowserRoot(
     val folders by vm.folders.collectAsState()
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    var tab by remember { mutableStateOf(MainTab.HOME) }
-    var pageUrl by remember { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    var pageUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var currentTitle by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
-    var address by remember { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
     var progress by remember { mutableFloatStateOf(0f) }
     var addingBookmark by remember { mutableStateOf(false) }
     var editingBookmark by remember { mutableStateOf<Bookmark?>(null) }
@@ -543,7 +544,6 @@ private fun BrowserPage(
     val context = LocalContext.current
     var loadError by remember(url) { mutableStateOf<String?>(null) }
     var pageWebView by remember { mutableStateOf<WebView?>(null) }
-    var loadAttempt by remember(url) { mutableIntStateOf(0) }
     var pageFinished by remember(url) { mutableStateOf(false) }
     val latestWebView = rememberUpdatedState(pageWebView)
     val latestLoadError = rememberUpdatedState(loadError)
@@ -551,17 +551,8 @@ private fun BrowserPage(
     fun retryPage() {
         loadError = null
         pageFinished = false
-        loadAttempt++
         onProgress(0f)
         onRefresh()
-    }
-
-    LaunchedEffect(url, loadAttempt) {
-        kotlinx.coroutines.delay(25_000)
-        if (!pageFinished && loadError == null) {
-            loadError = "Загрузка не завершилась за 25 секунд (тайм-аут)"
-            onProgress(1f)
-        }
     }
 
     DisposableEffect(context) {
@@ -574,7 +565,6 @@ private fun BrowserPage(
                     if (latestLoadError.value != null) {
                         loadError = null
                         pageFinished = false
-                        loadAttempt++
                         onProgress(0f)
                         latestWebView.value?.reload()
                     }
@@ -602,6 +592,8 @@ private fun BrowserPage(
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
                     settings.setSupportZoom(true)
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
@@ -622,7 +614,6 @@ private fun BrowserPage(
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             pageFinished = true
-                            if (loadError?.contains("тайм-аут", ignoreCase = true) == true) loadError = null
                             url?.let(onAddressChange)
                             onTitle(view?.title.orEmpty())
                             onProgress(1f)
@@ -699,39 +690,32 @@ private fun BrowserPage(
         )
             if (loadError != null) {
                 Surface(
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 8.dp
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = .97f),
+                    shadowElevation = 4.dp
                 ) {
-                    Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("⚠️", fontSize = 28.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Text("Не удалось открыть сайт", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            friendlyWebError(loadError.orEmpty()),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f),
-                            fontSize = 13.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(loadError.orEmpty(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { retryPage() }) {
-                            Icon(Icons.Default.Refresh, null)
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("⚠", fontSize = 20.sp)
                             Spacer(Modifier.width(8.dp))
-                            Text("Повторить")
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = {
-                            val target = pageWebView?.url?.takeIf { it.startsWith("http") } ?: url
-                            runCatching {
-                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(target)))
+                            Column(Modifier.weight(1f)) {
+                                Text("Не удалось открыть сайт", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                Text(friendlyWebError(loadError.orEmpty()), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .75f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(loadError.orEmpty(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                        }) {
-                            Text("Открыть в другом браузере")
+                            IconButton(onClick = { retryPage() }) { Icon(Icons.Default.Refresh, "Повторить") }
+                            IconButton(onClick = { loadError = null }) { Icon(Icons.Default.Close, "Скрыть сообщение") }
                         }
+                        TextButton(
+                            onClick = {
+                                val target = pageWebView?.url?.takeIf { it.startsWith("http") } ?: url
+                                runCatching {
+                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(target)))
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.End)
+                        ) { Text("Открыть в другом браузере") }
                     }
                 }
             }
