@@ -635,14 +635,14 @@ private fun BrowserPage(
                                 page.postDelayed({
                                     if (finishedUrl != null && page.url == finishedUrl && pageFinished && loadError == null) {
                                         page.evaluateJavascript(
-                                            "(function(){var b=document.body;return !b||(!b.innerText.trim()&&b.children.length===0&&b.scrollHeight<=1)})()"
+                                            "(function(){var b=document.body;if(!b)return true;var text=(b.innerText||'').trim();var media=Array.from(b.querySelectorAll('img,canvas,iframe,video,svg,button,input,textarea,select,main,article,[role=main]'));var visible=media.some(function(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'});return !text&&!visible})()"
                                         ) { result ->
                                             if (result == "true" && page.url == finishedUrl && loadError == null) {
                                                 loadError = "Сайт загрузился, но оставил пустую страницу. Возможно, встроенный браузер не поддержал переход после CAPTCHA."
                                             }
                                         }
                                     }
-                                }, 2_000)
+                                }, 5_000)
                             }
                         }
 
