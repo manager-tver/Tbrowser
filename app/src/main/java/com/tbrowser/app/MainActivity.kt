@@ -1,6 +1,7 @@
 package com.tbrowser.app
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Network
@@ -10,6 +11,7 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.MotionEvent
 import android.webkit.SslErrorHandler
 import android.net.http.SslError
 import androidx.activity.ComponentActivity
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -90,6 +93,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -344,6 +350,17 @@ private fun HomeScreen(
     onAllBookmarks: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var queryFocused by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    fun hideKeyboard() {
+        keyboardController?.hide()
+        focusManager.clearFocus()
+    }
+    fun submitSearch() {
+        hideKeyboard()
+        onSearch(query)
+    }
     val shown = remember(bookmarks, selectedFolder) {
         bookmarks.filter { when (selectedFolder) { -1L -> true; null -> it.folderId == null; else -> it.folderId == selectedFolder } }
     }
@@ -379,13 +396,14 @@ private fun HomeScreen(
                     Spacer(Modifier.width(10.dp))
                     BasicTextField(
                         value = query, onValueChange = { query = it }, singleLine = true,
-                        modifier = Modifier.weight(1f).padding(vertical = 15.dp),
+                        modifier = Modifier.weight(1f).padding(vertical = 15.dp).onFocusChanged { queryFocused = it.isFocused },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
+                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
                         decorationBox = { inner -> Box { if (query.isEmpty()) Text("Искать в ${engine.name} или ввести адрес", color = MaterialTheme.colorScheme.onSurface.copy(alpha = .45f), fontSize = 14.sp); inner() } }
                     )
-                    if (query.isNotEmpty()) IconButton(onClick = { onSearch(query) }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Найти", tint = theme.primary) }
+                    if (queryFocused) IconButton(onClick = { hideKeyboard() }) { Icon(Icons.Default.KeyboardArrowDown, "Скрыть клавиатуру") }
+                    else if (query.isNotEmpty()) IconButton(onClick = { submitSearch() }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Найти", tint = theme.primary) }
                 }
             }
             item {
@@ -522,6 +540,16 @@ private fun TLogo(theme: BrowserTheme, size: Int) {
     }
 }
 
+private class TouchFriendlyWebView(context: Context) : WebView(context) {
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> parent?.requestDisallowInterceptTouchEvent(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return super.onTouchEvent(event)
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun BrowserPage(
@@ -542,6 +570,13 @@ private fun BrowserPage(
     theme: BrowserTheme
 ) {
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    var addressFocused by remember { mutableStateOf(false) }
+    fun hideKeyboard() {
+        keyboardController?.hide()
+        focusManager.clearFocus()
+    }
     var loadError by remember(url) { mutableStateOf<String?>(null) }
     var pageWebView by remember { mutableStateOf<WebView?>(null) }
     var pageFinished by remember(url) { mutableStateOf(false) }
@@ -578,7 +613,18 @@ private fun BrowserPage(
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
             Row(Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicTextField(value = address, onValueChange = onAddressChange, singleLine = true, modifier = Modifier.weight(1f).padding(vertical = 12.dp), textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { onGo() }))
+                BasicTextField(
+                    value = address,
+                    onValueChange = onAddressChange,
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).padding(vertical = 12.dp).onFocusChanged { addressFocused = it.isFocused },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { hideKeyboard(); onGo() })
+                )
+                if (addressFocused) IconButton(onClick = { hideKeyboard() }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.KeyboardArrowDown, "Скрыть клавиатуру")
+                }
                 IconButton(onClick = onSave, modifier = Modifier.size(36.dp)) { Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "Добавить в закладки", tint = theme.primary) }
             }
             IconButton(onClick = { retryPage() }) { Icon(Icons.Default.Refresh, "Обновить") }
@@ -588,7 +634,7 @@ private fun BrowserPage(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                WebView(ctx).apply {
+                TouchFriendlyWebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
@@ -614,6 +660,10 @@ private fun BrowserPage(
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             pageFinished = true
+                            view?.evaluateJavascript(
+                                "(function(){var s=document.getElementById('tbrowser-touch-style');if(!s){s=document.createElement('style');s.id='tbrowser-touch-style';(document.head||document.documentElement).appendChild(s)}s.textContent='html,body{touch-action:pan-x pan-y pinch-zoom!important;overscroll-behavior:auto!important}';})()",
+                                null
+                            )
                             url?.let(onAddressChange)
                             onTitle(view?.title.orEmpty())
                             onProgress(1f)
