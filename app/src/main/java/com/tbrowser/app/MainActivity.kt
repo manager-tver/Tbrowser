@@ -95,6 +95,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -571,9 +572,55 @@ private fun FolderPill(
     }
 }
 
+// Real site icon: the Yandex icon service (crisp 64 px icons) first, then the
+// site's own /favicon.ico, and finally the old letter tile when both fail.
+private fun siteHost(url: String): String? {
+    val normalized = if (url.startsWith("http")) url else "https://$url"
+    return runCatching { java.net.URI(normalized).host }.getOrNull()
+        ?.removePrefix("www.")
+        ?.takeIf { it.isNotBlank() && it.contains('.') }
+}
+
+@Composable
+private fun SiteIcon(bookmark: Bookmark, theme: BrowserTheme, size: Int) {
+    val host = remember(bookmark.url) { siteHost(bookmark.url) }
+    val sources = remember(host) {
+        if (host == null) emptyList() else listOf(
+            "https://favicon.yandex.net/favicon/v2/$host?size=64",
+            "https://$host/favicon.ico"
+        )
+    }
+    var attempt by remember(bookmark.id, host) { mutableIntStateOf(0) }
+    val source = sources.getOrNull(attempt)
+    var loaded by remember(bookmark.id, source) { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(13.dp),
+        color = if (source == null) theme.primary.copy(alpha = .12f) else Color.White,
+        modifier = Modifier.size(size.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            if (source != null) {
+                AsyncImage(
+                    model = source,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding((size / 5).dp),
+                    onSuccess = { loaded = true },
+                    onError = { attempt += 1 }
+                )
+            }
+            if (!loaded) {
+                val letter = remember(bookmark.title) {
+                    (bookmark.title.firstOrNull() ?: '•').uppercaseChar().toString()
+                }
+                Text(letter, fontWeight = FontWeight.Bold, fontSize = (size / 2).sp, color = theme.primary)
+            }
+        }
+    }
+}
+
 @Composable
 private fun BookmarkCard(bookmark: Bookmark, theme: BrowserTheme, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val letter = remember(bookmark.title, bookmark.url) { (bookmark.title.firstOrNull() ?: bookmark.url.removePrefix("https://").firstOrNull() ?: '•').uppercaseChar().toString() }
     Card(
         modifier = modifier.height(116.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(22.dp),
@@ -582,9 +629,7 @@ private fun BookmarkCard(bookmark: Bookmark, theme: BrowserTheme, modifier: Modi
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                Surface(shape = RoundedCornerShape(13.dp), color = theme.primary.copy(alpha = .12f), modifier = Modifier.size(42.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Text(letter, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = theme.primary) }
-                }
+                SiteIcon(bookmark, theme, size = 42)
                 Icon(Icons.Default.Star, null, modifier = Modifier.size(17.dp), tint = theme.accent)
             }
             Column {
@@ -959,7 +1004,7 @@ private fun BookmarkRow(bookmark: Bookmark, folders: List<Folder>, theme: Browse
     var chooseFolder by remember { mutableStateOf(false) }
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { onOpen(bookmark.url) }.padding(start = 13.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(13.dp), color = theme.primary.copy(alpha = .12f), modifier = Modifier.size(44.dp)) { Box(contentAlignment = Alignment.Center) { Text(bookmark.title.firstOrNull()?.uppercaseChar()?.toString() ?: "•", fontWeight = FontWeight.Bold, color = theme.primary, fontSize = 18.sp) } }
+            SiteIcon(bookmark, theme, size = 44)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(bookmark.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
