@@ -21,10 +21,12 @@ import androidx.core.view.WindowCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -201,6 +203,7 @@ private fun BrowserRoot(
     var addingBookmark by remember { mutableStateOf(false) }
     var editingBookmark by remember { mutableStateOf<Bookmark?>(null) }
     var creatingFolder by remember { mutableStateOf(false) }
+    var folderActions by remember { mutableStateOf<Folder?>(null) }
     var selectedFolder by remember { mutableStateOf<Long?>(-1L) }
 
     BackHandler(enabled = pageUrl != null) {
@@ -300,6 +303,7 @@ private fun BrowserRoot(
                     onOpen = { openAddress(it) },
                     onSearch = { openAddress(it) },
                     onAdd = { addingBookmark = true },
+                    onFolderActions = { folderActions = it },
                     onAllBookmarks = { tab = MainTab.BOOKMARKS }
                 )
                 MainTab.BOOKMARKS -> BookmarksScreen(
@@ -309,6 +313,7 @@ private fun BrowserRoot(
                     onOpen = { openAddress(it) },
                     onAddBookmark = { addingBookmark = true },
                     onCreateFolder = { creatingFolder = true },
+                    onFolderActions = { folderActions = it },
                     onEdit = { editingBookmark = it },
                     onDelete = { vm.deleteBookmark(it) },
                     onMove = { id, folder -> vm.moveBookmark(id, folder) }
@@ -352,6 +357,19 @@ private fun BrowserRoot(
     if (creatingFolder) {
         FolderDialog(onDismiss = { creatingFolder = false }, onSave = { vm.createFolder(it); creatingFolder = false })
     }
+    folderActions?.let { folder ->
+        FolderEditDialog(
+            folder = folder,
+            onDismiss = { folderActions = null },
+            onRename = { name -> vm.renameFolder(folder, name); folderActions = null },
+            onDelete = {
+                vm.deleteFolder(folder)
+                if (selectedFolder == folder.id) selectedFolder = -1L
+                folderActions = null
+                scope.launch { snack.showSnackbar("Папка «${folder.name}» удалена") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -368,6 +386,7 @@ private fun HomeScreen(
     onOpen: (String) -> Unit,
     onSearch: (String) -> Unit,
     onAdd: () -> Unit,
+    onFolderActions: (Folder) -> Unit,
     onAllBookmarks: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -440,7 +459,15 @@ private fun HomeScreen(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FolderPill("Все", selectedFolder == -1L, theme, { onSelectFolder(-1L) }, showAll = true)
                     FolderPill("Без папки", selectedFolder == null, theme, { onSelectFolder(null) })
-                    folders.forEach { folder -> FolderPill(folder.name, selectedFolder == folder.id, theme, { onSelectFolder(folder.id) }) }
+                    folders.forEach { folder ->
+                        FolderPill(
+                            name = folder.name,
+                            selected = selectedFolder == folder.id,
+                            theme = theme,
+                            onClick = { onSelectFolder(folder.id) },
+                            onEdit = { onFolderActions(folder) }
+                        )
+                    }
                 }
             }
             if (shown.isEmpty()) {
@@ -510,12 +537,36 @@ private fun ClubBadge(theme: BrowserTheme, size: Int) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderPill(name: String, selected: Boolean, theme: BrowserTheme, onClick: () -> Unit, showAll: Boolean = false) {
-    Surface(modifier = Modifier.clickable(onClick = onClick), shape = RoundedCornerShape(50), color = if (selected) theme.primary else MaterialTheme.colorScheme.surface, contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface) {
-        Row(Modifier.padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+private fun FolderPill(
+    name: String,
+    selected: Boolean,
+    theme: BrowserTheme,
+    onClick: () -> Unit,
+    showAll: Boolean = false,
+    onEdit: (() -> Unit)? = null
+) {
+    Surface(
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onEdit),
+        shape = RoundedCornerShape(50),
+        color = if (selected) theme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+    ) {
+        Row(
+            Modifier.padding(start = 15.dp, end = if (selected && onEdit != null) 8.dp else 15.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
             if (!showAll) Icon(Icons.Default.Folder, null, modifier = Modifier.size(15.dp))
             Text(name, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            if (selected && onEdit != null) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "Изменить или удалить папку",
+                    modifier = Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onEdit).padding(5.dp)
+                )
+            }
         }
     }
 }
@@ -853,10 +904,15 @@ private fun friendlyWebError(error: String): String {
 private fun BookmarksScreen(
     bookmarks: List<Bookmark>, folders: List<Folder>, theme: BrowserTheme,
     onOpen: (String) -> Unit, onAddBookmark: () -> Unit, onCreateFolder: () -> Unit,
+    onFolderActions: (Folder) -> Unit,
     onEdit: (Bookmark) -> Unit, onDelete: (Bookmark) -> Unit, onMove: (Long, Long?) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var folderFilter by remember { mutableStateOf<Long?>(-1L) }
+    LaunchedEffect(folders) {
+        val current = folderFilter
+        if (current != -1L && current != null && folders.none { it.id == current }) folderFilter = -1L
+    }
     val filtered = remember(bookmarks, folderFilter, query) {
         bookmarks.filter {
             val matchesFolder = when (folderFilter) {
@@ -879,7 +935,15 @@ private fun BookmarksScreen(
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FolderPill("Все", folderFilter == -1L, theme, { folderFilter = -1L }, showAll = true)
             FolderPill("Без папки", folderFilter == null, theme, { folderFilter = null })
-            folders.forEach { FolderPill(it.name, folderFilter == it.id, theme, { folderFilter = it.id }) }
+            folders.forEach { folder ->
+                FolderPill(
+                    name = folder.name,
+                    selected = folderFilter == folder.id,
+                    theme = theme,
+                    onClick = { folderFilter = folder.id },
+                    onEdit = { onFolderActions(folder) }
+                )
+            }
         }
         if (filtered.isEmpty()) EmptyState(theme, "Ничего не найдено", "Попробуй изменить запрос или добавь сайт", onAddBookmark)
         else LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.weight(1f)) {
@@ -1062,4 +1126,53 @@ private fun BookmarkDialog(initialTitle: String = "", initialUrl: String = "", i
 private fun FolderDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Новая папка") }, text = { OutlinedTextField(name, { name = it }, label = { Text("Название папки") }, singleLine = true) }, confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim()) }) { Text("Создать") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable
+private fun FolderEditDialog(
+    folder: Folder,
+    onDismiss: () -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit
+) {
+    var name by remember(folder.id) { mutableStateOf(folder.name) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val errorColor = MaterialTheme.colorScheme.error
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Папка «${folder.name}»") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Название папки") }, singleLine = true)
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Icon(Icons.Default.Delete, null, tint = errorColor, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Удалить папку", color = errorColor)
+                }
+                Text(
+                    "Закладки из папки не пропадут: они перейдут в «Без папки».",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onRename(name.trim()) }) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Удалить папку?") },
+            text = { Text("Папка «${folder.name}» будет удалена. Закладки из неё останутся и перейдут в «Без папки».") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Удалить", color = errorColor) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } }
+        )
+    }
 }
